@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bilibili Dynamic Card</title>
+    <style>
+      :root {
+        --primary: #00a1d6;
+        --grad-from: #c8e4f2;
+        --grad-via: #c8ebf5;
+        --grad-to: #a8ddf0;
+        --accent-bg: rgba(0, 161, 214, 0.1);
+        --card-bg: rgba(255, 255, 255, 0.62);
+        --text-primary: #1e293b;
+        --text-secondary: #64748b;
+        --text-tertiary: #94a3b8;
+        --warning-bg: rgba(255, 187, 80, 0.16);
+        --warning-border: rgba(255, 165, 0, 0.24);
+        --warning-text: #b86700;
+        --canvas-width: 760px;
+        --canvas-padding: 20px;
+        --card-padding: 20px;
+        --card-gap: 10px;
+        --radius-card: 10px;
+        --radius-img: 10px;
+        --radius-sm: 5px;
+        --top-badge-height: 36px;
+        --top-badge-radius: 5px;
+        --badge-font-size: 22px;
+        --name-font-size: 30px;
+        --title-font-size: 26px;
+        --subtitle-font-size: 22px;
+        --desc-font-size: 20px;
+        --content-font-size: 26px;
+        --footer-font-size: 22px;
+        --avatar-box-size: 112px;
+        --avatar-size: 64px;
+        --avatar-no-pendant-size: 74px;
+        --pendant-size: 112px;
+        --verify-size: 20px;
+        --repost-header-height: 84px;
+        --repost-avatar-box-size: 64px;
+        --repost-avatar-size: 38px;
+        --repost-avatar-no-pendant-size: 48px;
+        --ornament-size: 90px;
+        --shadow-card: -2px -2px 8px rgba(0, 0, 0, 0.03),
+          6px 8px 24px rgba(0, 0, 0, 0.1),
+          12px 16px 48px rgba(0, 0, 0, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui,
+          sans-serif;
+        width: calc(var(--canvas-width) + (var(--canvas-padding) * 2));
+        padding: var(--canvas-padding);
+        background: {{ card.background_gradient or "linear-gradient(160deg, #f4d7df 0%, #f6dce7 50%, #f6c9d6 100%)" }};
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .card-wrapper {
+        position: relative;
+        width: 100%;
+      }
+
+      .card-wrapper.has-top-left,
+      .card-wrapper.has-top-right {
+        padding-top: var(--top-badge-height);
+      }
+
+      .card-wrapper.with-footer {
+        display: flex;
+        flex-direction: column;
+        gap: var(--card-gap);
+      }
+
+      .card-wrapper.has-top-left > .card {
+        border-top-left-radius: 0;
+      }
+
+      .card-wrapper.has-top-right > .card {
+        border-top-right-radius: 0;
+      }
+
+      .card {
+        width: 100%;
+        background: var(--card-bg);
+        backdrop-filter: blur(40px) saturate(1.6);
+        -webkit-backdrop-filter: blur(40px) saturate(1.6);
+        border: 1.5px solid rgba(255, 255, 255, 0.55);
+        border-radius: var(--radius-card);
+        box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+        padding: var(--card-padding);
+        display: flex;
+        flex-direction: column;
+        gap: var(--card-gap);
+        overflow: hidden;
+      }
+
+      .header {
+        display: flex;
+        align-items: stretch;
+        gap: 16px;
+        position: relative;
+        min-height: var(--avatar-box-size);
+      }
+
+      .avatar-container {
+        position: relative;
+        width: var(--avatar-box-size);
+        height: var(--avatar-box-size);
+        flex-shrink: 0;
+      }
+
+      .avatar-backdrop {
+        position: absolute;
+        inset: 18px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.94);
+        box-shadow: 0 14px 30px rgba(0, 161, 214, 0.12);
+      }
+
+      .avatar-frame-ring {
+        position: absolute;
+        inset: 17px;
+        border-radius: 50%;
+        background: linear-gradient(
+          145deg,
+          rgba(255, 255, 255, 0.95),
+          rgba(203, 235, 245, 0.82)
+        );
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72);
+      }
+
+      .avatar {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: var(--avatar-size);
+        height: var(--avatar-size);
+        border-radius: 50%;
+        object-fit: cover;
+        box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14);
+        z-index: 2;
+      }
+
+      .avatar-container.no-pendant .avatar {
+        width: var(--avatar-no-pendant-size);
+        height: var(--avatar-no-pendant-size);
+      }
+
+      .pendant-frame {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: var(--pendant-size);
+        height: var(--pendant-size);
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      .verify-mark {
+        position: absolute;
+        right: 14px;
+        bottom: 14px;
+        width: var(--verify-size);
+        height: var(--verify-size);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid rgba(255, 255, 255, 0.95);
+        box-shadow: 0 8px 16px rgba(15, 23, 42, 0.14);
+        z-index: 5;
+      }
+
+      .verify-mark.personal {
+        background: linear-gradient(135deg, #ffb027, #ff8f49);
+      }
+
+      .verify-mark.org {
+        background: linear-gradient(135deg, #49c889, #00a1d6);
+      }
+
+      .verify-mark svg {
+        width: 11px;
+        height: 11px;
+        fill: white;
+      }
+
+      .user-info {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-width: 0;
+        flex: 1;
+        min-height: var(--avatar-box-size);
+        padding: 10px 0 12px;
+      }
+
+      .card:not(.repost) .user-info {
+        justify-content: flex-start;
+        padding: 24px 0 0;
+        gap: 8px;
+      }
+
+      .username-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .username {
+        max-width: 100%;
+        font-size: var(--name-font-size);
+        font-weight: 700;
+        line-height: 1.1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .card:not(.repost) .username {
+        font-weight: 400;
+        line-height: 1;
+      }
+
+      .badge-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.2;
+        color: white;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      }
+
+      .badge-chip svg {
+        width: 11px;
+        height: 11px;
+        fill: currentColor;
+      }
+
+      .badge-chip.verify.personal {
+        background: linear-gradient(135deg, #ffb027, #ff8648);
+      }
+
+      .badge-chip.verify.org {
+        background: linear-gradient(135deg, #43c57b, #00a1d6);
+      }
+
+      .badge-chip.vip {
+        background: linear-gradient(135deg, #fb7299, #fc9db5);
+      }
+
+      .meta-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: auto;
+      }
+
+      .card:not(.repost) .meta-row {
+        align-items: flex-end;
+        gap: 11px;
+        margin-top: 0;
+      }
+
+      .time {
+        font-size: var(--subtitle-font-size);
+        line-height: 1.1;
+        color: var(--text-secondary);
+      }
+
+      .card:not(.repost) .time {
+        line-height: 1;
+      }
+
+      .status-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .status-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 1.2;
+        color: var(--text-secondary);
+        background: rgba(255, 255, 255, 0.7);
+        border: 1px solid rgba(148, 163, 184, 0.2);
+      }
+
+      .icon-badge-inline {
+        display: block;
+        height: var(--subtitle-font-size);
+        width: auto;
+      }
+
+      .status-chip.nameplate {
+        padding: 3px 8px 3px 4px;
+      }
+
+      .nameplate-image {
+        height: var(--subtitle-font-size);
+        width: auto;
+        display: block;
+      }
+
+      .icon-badge {
+        height: 16px;
+        width: auto;
+        display: block;
+      }
+
+      .badges-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .fans-medal {
+        display: inline-flex;
+        align-items: stretch;
+        border-radius: 999px;
+        overflow: hidden;
+        font-size: 12px;
+        line-height: 1;
+        box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+      }
+
+      .medal-name {
+        color: white;
+        padding: 4px 8px 4px 7px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-weight: 700;
+        position: relative;
+      }
+
+      .medal-name::after {
+        content: "";
+        position: absolute;
+        right: -9px;
+        top: 0;
+        width: 18px;
+        height: 100%;
+        background: inherit;
+        clip-path: polygon(0 0, 100% 50%, 0 100%);
+      }
+
+      .medal-name svg {
+        width: 11px;
+        height: 11px;
+        fill: rgba(255, 255, 255, 0.94);
+        flex-shrink: 0;
+      }
+
+      .medal-level {
+        padding: 4px 8px 4px 14px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        background: rgba(255, 255, 255, 0.95);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .decorate-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        background: linear-gradient(
+          135deg,
+          rgba(0, 161, 214, 0.1),
+          rgba(255, 255, 255, 0.72)
+        );
+        color: var(--primary);
+        border: 1px solid rgba(0, 161, 214, 0.18);
+      }
+
+      .author-aside {
+        margin-left: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .card.repost .header {
+        min-height: var(--repost-header-height);
+      }
+
+      .card.repost .user-info {
+        min-height: var(--repost-header-height);
+        padding: 8px 0 10px;
+      }
+
+      .ornament-img {
+        display: block;
+      }
+
+      .decorate-img {
+        height: var(--ornament-size);
+        width: auto;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.82);
+        box-shadow: 0 10px 20px rgba(15, 23, 42, 0.1);
+        background: rgba(255, 255, 255, 0.65);
+        padding: 2px;
+      }
+
+      .decorate-ornament {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .decorate-img.compact {
+        height: calc(var(--ornament-size) * 0.6);
+      }
+
+      .decorate-fan-count {
+        position: absolute;
+        right: 16px;
+        bottom: 8px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+      }
+
+      .qr-ornament {
+        width: var(--ornament-size);
+        height: var(--ornament-size);
+        image-rendering: pixelated;
+        filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.08));
+      }
+
+      .footer-note {
+        font-size: var(--footer-font-size);
+        line-height: 1.4;
+        color: rgba(15, 23, 42, 0.56);
+        padding: 0 4px;
+      }
+
+      .footer-note.align-left {
+        text-align: left;
+      }
+
+      .footer-note.align-center {
+        text-align: center;
+      }
+
+      .footer-note.align-right {
+        text-align: right;
+      }
+
+      .top-badge {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--top-badge-height);
+        gap: 8px;
+        padding: 0 20px;
+        border-radius: var(--top-badge-radius) var(--top-badge-radius) 0 0;
+        font-size: var(--badge-font-size);
+        font-weight: 700;
+        line-height: 1.1;
+        position: absolute;
+        top: 0;
+        z-index: 5;
+        backdrop-filter: blur(40px) saturate(1.6);
+        -webkit-backdrop-filter: blur(40px) saturate(1.6);
+        border: 1.5px solid rgba(255, 255, 255, 0.55);
+        border-bottom: none;
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+      }
+
+      .top-badge.left {
+        left: 0;
+        color: var(--primary);
+        background: rgba(255, 255, 255, 0.76);
+      }
+
+      .top-badge.right {
+        right: 0;
+        color: white;
+        background: linear-gradient(135deg, #48c7f0, #6ad6ff);
+        letter-spacing: 0.02em;
+      }
+
+      .top-badge svg {
+        width: var(--subtitle-font-size);
+        height: var(--subtitle-font-size);
+        fill: currentColor;
+        flex-shrink: 0;
+      }
+
+      .content-type-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 10px;
+        border-radius: 8px 8px 0 0;
+        font-size: 18px;
+        color: var(--primary);
+        background: var(--card-bg);
+        backdrop-filter: blur(40px) saturate(1.6);
+        -webkit-backdrop-filter: blur(40px) saturate(1.6);
+        border: 1.5px solid rgba(255, 255, 255, 0.55);
+        border-bottom: none;
+        line-height: 1.4;
+      }
+
+      .content-type-badge svg {
+        width: 18px;
+        height: 18px;
+        fill: var(--primary);
+      }
+
+      .content-body {
+        display: flex;
+        flex-direction: column;
+        gap: var(--card-gap);
+      }
+
+      .title {
+        font-size: var(--title-font-size);
+        font-weight: 800;
+        color: var(--text-primary);
+        line-height: 1.4;
+        letter-spacing: -0.01em;
+      }
+
+      .topic-box,
+      .info-box,
+      .dispute-box {
+        border-radius: var(--radius-img);
+        padding: 12px var(--card-padding);
+      }
+
+      .topic-box {
+        background: var(--accent-bg);
+        color: var(--primary);
+        font-size: var(--desc-font-size);
+        font-weight: 600;
+      }
+
+      .dispute-box {
+        background: var(--warning-bg);
+        border: 1px solid var(--warning-border);
+        color: var(--warning-text);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .dispute-title {
+        font-size: var(--desc-font-size);
+        font-weight: 700;
+      }
+
+      .dispute-text,
+      .info-box {
+        font-size: var(--desc-font-size);
+        line-height: 1.7;
+      }
+
+      .info-box {
+        background: rgba(255, 255, 255, 0.42);
+        color: var(--text-secondary);
+        border: 1px dashed rgba(100, 116, 139, 0.28);
+      }
+
+      .rich-text {
+        font-size: var(--content-font-size);
+        color: var(--text-primary);
+        line-height: 1.8;
+        word-wrap: break-word;
+      }
+
+      .rich-node,
+      .rich-link-text {
+        white-space: pre-wrap;
+      }
+
+      .rich-emoji {
+        width: 1.25em;
+        height: 1.25em;
+        object-fit: contain;
+        vertical-align: -0.2em;
+        margin: 0 1px;
+      }
+
+      .rich-link {
+        color: var(--primary);
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+
+      .rich-link svg {
+        width: 0.95em;
+        height: 0.95em;
+        fill: currentColor;
+        flex-shrink: 0;
+      }
+
+      .media-shell {
+        position: relative;
+      }
+
+      .media-shell.with-badges {
+        padding-top: calc(var(--top-badge-height) - 2px);
+      }
+
+      .media-shell.has-left > .media-card {
+        border-top-left-radius: 0;
+      }
+
+      .media-shell.has-right > .media-card {
+        border-top-right-radius: 0;
+      }
+
+      .media-shell.has-left .cover-wrapper img,
+      .media-shell.has-left .single-image,
+      .media-shell.has-left .media-thumb {
+        border-top-left-radius: 0;
+      }
+
+      .media-shell.has-right .cover-wrapper img,
+      .media-shell.has-right .single-image,
+      .media-shell.has-right .media-thumb {
+        border-top-right-radius: 0;
+      }
+
+      .sub-badge {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--top-badge-height);
+        padding: 0 20px;
+        border-radius: var(--top-badge-radius) var(--top-badge-radius) 0 0;
+        font-size: var(--badge-font-size);
+        font-weight: 700;
+        line-height: 1.1;
+        position: absolute;
+        top: 0;
+        z-index: 3;
+        border: 1.5px solid rgba(255, 255, 255, 0.55);
+        border-bottom: none;
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+        color: white;
+      }
+
+      .sub-badge.left {
+        left: 0;
+        background: linear-gradient(135deg, #fb7299, #ff8ab1);
+      }
+
+      .sub-badge.right {
+        right: 0;
+        background: linear-gradient(135deg, #48c7f0, #6ad6ff);
+        letter-spacing: 0.01em;
+      }
+
+      .media-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--card-gap);
+        padding: var(--card-padding);
+        border-radius: var(--radius-img);
+        background: rgba(255, 255, 255, 0.48);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+      }
+
+      .media-card.additional {
+        background: linear-gradient(
+          135deg,
+          var(--accent-bg),
+          rgba(255, 255, 255, 0.52)
+        );
+      }
+
+      .media-card.hero,
+      .media-card.article,
+      .media-card.compact {
+        box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+      }
+
+      .media-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .media-left-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .media-pill,
+      .meta-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+
+      .media-pill {
+        color: var(--primary);
+        background: rgba(0, 161, 214, 0.12);
+      }
+
+      .meta-pill {
+        color: var(--text-secondary);
+        background: rgba(148, 163, 184, 0.12);
+      }
+
+      .media-cover,
+      .single-image {
+        width: 100%;
+        border-radius: var(--radius-img);
+        overflow: hidden;
+        display: block;
+      }
+
+      .cover-wrapper {
+        position: relative;
+      }
+
+      .cover-wrapper img {
+        width: 100%;
+        display: block;
+        border-radius: var(--radius-img);
+        object-fit: cover;
+      }
+
+      .cover-overlay {
+        position: absolute;
+        inset: auto 0 0 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 8px;
+        padding: 12px;
+        background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+      }
+
+      .overlay-pill {
+        background: rgba(0, 0, 0, 0.65);
+        color: white;
+        padding: 4px 9px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .media-title {
+        font-size: var(--title-font-size);
+        font-weight: 800;
+        color: var(--text-primary);
+        line-height: 1.45;
+      }
+
+      .media-subtitle,
+      .media-text,
+      .media-extra {
+        color: var(--text-secondary);
+        font-size: var(--desc-font-size);
+        line-height: 1.7;
+        word-break: break-word;
+      }
+
+      .media-text {
+        color: var(--text-primary);
+      }
+
+      .media-row {
+        display: flex;
+        gap: var(--card-gap);
+        align-items: stretch;
+      }
+
+      .media-thumb {
+        width: 40%;
+        min-width: 240px;
+        border-radius: var(--radius-img);
+        overflow: hidden;
+        flex-shrink: 0;
+        position: relative;
+      }
+
+      .media-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .media-thumb .overlay-pill {
+        position: absolute;
+        right: 10px;
+        bottom: 10px;
+      }
+
+      .media-content {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        justify-content: center;
+      }
+
+      .image-grid {
+        display: grid;
+        gap: 8px;
+        width: 100%;
+      }
+
+      .image-grid.cols-2 {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .image-grid.cols-3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .grid-item {
+        position: relative;
+        padding-bottom: 100%;
+        border-radius: var(--radius-img);
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.4);
+      }
+
+      .grid-item img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      .more-count {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.45);
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        font-weight: 700;
+      }
+
+      .placeholder-card {
+        position: relative;
+        overflow: hidden;
+        min-height: 180px;
+        border-radius: var(--radius-img);
+        background: linear-gradient(135deg, #1e293b, #334155);
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .placeholder-bg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        opacity: 0.5;
+      }
+
+      .placeholder-mask {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          180deg,
+          rgba(15, 23, 42, 0.25),
+          rgba(15, 23, 42, 0.82)
+        );
+      }
+
+      .placeholder-content {
+        position: relative;
+        z-index: 1;
+        padding: 28px 24px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .placeholder-icon {
+        width: 64px;
+        height: 64px;
+        object-fit: contain;
+      }
+
+      .placeholder-lock {
+        width: 62px;
+        height: 62px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.15);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        font-size: 30px;
+      }
+
+      .placeholder-title {
+        font-size: 22px;
+        font-weight: 800;
+      }
+
+      .placeholder-text {
+        font-size: 15px;
+        line-height: 1.7;
+        max-width: 90%;
+        color: rgba(255, 255, 255, 0.9);
+      }
+
+      .card.repost {
+        background: linear-gradient(
+          135deg,
+          var(--accent-bg) 0%,
+          rgba(255, 255, 255, 0.35) 50%,
+          var(--accent-bg) 100%
+        );
+        border: none;
+        border-left: 3.5px solid var(--primary);
+        border-radius: var(--radius-img);
+        padding: var(--card-padding);
+      }
+
+      .card.repost .avatar-container {
+        width: var(--repost-avatar-box-size);
+        height: var(--repost-avatar-box-size);
+      }
+
+      .card.repost .avatar-backdrop,
+      .card.repost .avatar-frame-ring {
+        inset: 8px;
+      }
+
+      .card.repost .avatar {
+        width: var(--repost-avatar-size);
+        height: var(--repost-avatar-size);
+      }
+
+      .card.repost .avatar-container.no-pendant .avatar {
+        width: var(--repost-avatar-no-pendant-size);
+        height: var(--repost-avatar-no-pendant-size);
+      }
+
+      .card.repost .pendant-frame {
+        width: var(--repost-avatar-box-size);
+        height: var(--repost-avatar-box-size);
+      }
+
+      .card.repost .verify-mark {
+        width: 18px;
+        height: 18px;
+        right: 7px;
+        bottom: 7px;
+      }
+
+      .card.repost .verify-mark svg {
+        width: 10px;
+        height: 10px;
+      }
+
+      .card.repost .username {
+        font-size: calc(var(--name-font-size) * 0.73);
+      }
+
+      .card.repost .time {
+        font-size: calc(var(--subtitle-font-size) * 0.73);
+      }
+
+      .card.repost .title {
+        font-size: var(--title-font-size);
+      }
+
+      .card.repost .rich-text {
+        font-size: var(--desc-font-size);
+      }
+
+      .card.repost .media-title {
+        font-size: calc(var(--title-font-size) * 0.85);
+      }
+
+      .card.repost .media-subtitle,
+      .card.repost .media-text,
+      .card.repost .media-extra {
+        font-size: calc(var(--desc-font-size) * 0.85);
+      }
+    </style>
+  </head>
+  <body>
+    {% autoescape true %}
+    {% macro render_top_badge_icon(icon_name) -%}
+      {% if icon_name == 'forward' %}
+      <svg viewBox="0 0 23.834 20.914" aria-hidden="true">
+        <path d="M20.061 24.005H5.553A4.5 4.5 0 0 1 1 19.565V7.946A4.509 4.509 0 0 1 5.553 3.5h8.165v1.884H5.553A2.619 2.619 0 0 0 2.884 7.946v11.619a2.619 2.619 0 0 0 2.669 2.562h14.508a2.619 2.619 0 0 0 2.669-2.556v-5.583h1.884v5.59a4.5 4.5 0 0 1-4.553 4.428Z" transform="translate(-1 -2.85)"/>
+        <path d="m9.793 13.057-1.746-.708.352-.873a10.45 10.45 0 0 1 9.3-6.356h2.512L16.369 1.35l1.313-1.35 7.153 7H17.7a8.59 8.59 0 0 0-7.537 5.213Z" transform="translate(-0.22 -0.001)"/>
+      </svg>
+      {% else %}
+      <svg viewBox="0 0 27 24.469" aria-hidden="true">
+        <path d="M25.766 5.49a4.59 4.59 0 0 1 1.229 3.465v10.673a4.711 4.711 0 0 1-1.4 3.433 4.94 4.94 0 0 1-3.454 1.408H4.853A4.829 4.829 0 0 1 1.41 23.034 5.16 5.16 0 0 1 0 19.417V8.954A5.073 5.073 0 0 1 1.41 5.49a5.014 5.014 0 0 1 3.443-1.377H6.4L5.065 2.752A1.555 1.555 0 0 1 4.61 1.6 1.554 1.554 0 0 1 6.217 0a1.575 1.575 0 0 1 1.155.454l3.865 3.66h4.641L19.807.454A1.663 1.663 0 0 1 20.988 0a1.575 1.575 0 0 1 1.155.454A1.565 1.565 0 0 1 22.6 1.6a1.564 1.564 0 0 1-.454 1.149l-1.337 1.364h1.545A4.906 4.906 0 0 1 25.766 5.49ZM23.72 9.165a1.645 1.645 0 0 0-.564-1.239 1.687 1.687 0 0 0-1.2-.517H5.065a1.8 1.8 0 0 0-1.243.517 1.774 1.774 0 0 0-.516 1.239v10.252a1.684 1.684 0 0 0 .516 1.239 1.7 1.7 0 0 0 1.243.517H21.958a1.649 1.649 0 0 0 1.229-.517 1.837 1.837 0 0 0 .533-1.239ZM9.782 11.417a1.789 1.789 0 0 1 .533 1.223V14.4A1.811 1.811 0 0 1 9.8 15.62a1.669 1.669 0 0 1-1.245.5 1.661 1.661 0 0 1-1.245-.5A1.811 1.811 0 0 1 6.792 14.4V12.64a1.789 1.789 0 0 1 .533-1.223 1.7 1.7 0 0 1 1.229-.527 1.786 1.786 0 0 1 1.229.527Zm10.1 0a1.789 1.789 0 0 1 .533 1.223V14.4A1.811 1.811 0 0 1 19.9 15.62a1.8 1.8 0 0 1-2.489 0A1.6 1.6 0 0 1 16.9 14.4V12.64a1.761 1.761 0 0 1 .527-1.223 1.7 1.7 0 0 1 2.457 0Z"/>
+      </svg>
+      {% endif %}
+    {%- endmacro %}
+
+    {% macro render_content_type_icon(content_type) -%}
+      {% if content_type == '视频' or content_type == '合集' %}
+      <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v12h16V6H4zm6 2.5l6 3.5-6 3.5v-7z"/></svg>
+      {% elif content_type == '专栏' %}
+      <svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h16V5H4zm2 2h5v5H6V7zm7 0h5v2h-5V7zm0 4h5v2h-5v-2zM6 14h12v2H6v-2z"/></svg>
+      {% else %}
+      <svg viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5H5zm2 2h10v2H7V7zm0 4h10v2H7v-2zm0 4h6v2H7v-2z"/></svg>
+      {% endif %}
+    {%- endmacro %}
+
+    {% macro render_rich_icon(kind) -%}
+      {% if kind == 'web' %}
+      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm7.93 9h-3.1a15.88 15.88 0 00-1.21-5.02A8.03 8.03 0 0119.93 11zM12 4c1.16 0 2.84 2.23 3.47 7H8.53C9.16 6.23 10.84 4 12 4zm-3.62 1.98A15.88 15.88 0 007.17 11h-3.1a8.03 8.03 0 014.31-5.02zM4.07 13h3.1c.2 1.83.65 3.55 1.21 5.02A8.03 8.03 0 014.07 13zM12 20c-1.16 0-2.84-2.23-3.47-7h6.94c-.63 4.77-2.31 7-3.47 7zm3.62-1.98c.56-1.47 1.01-3.19 1.21-5.02h3.1a8.03 8.03 0 01-4.31 5.02z"/></svg>
+      {% elif kind == 'vote' %}
+      <svg viewBox="0 0 24 24"><path d="M3 5h18v2H3V5zm2 4h14v10H5V9zm2 2v6h10v-6H7zm2 1h2v4H9v-4zm4 0h2v4h-2v-4z"/></svg>
+      {% elif kind == 'lottery' %}
+      <svg viewBox="0 0 24 24"><path d="M4 6l8-3 8 3v5c0 5.25-3.45 10.74-8 12-4.55-1.26-8-6.75-8-12V6zm8 1.13L7 9v1.87c0 4.05 2.52 8.15 5 9.44 2.48-1.29 5-5.39 5-9.44V9l-5-1.87z"/></svg>
+      {% elif kind == 'bv' %}
+      <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h2l2 2h10a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7zm5 4v2h8v-2H8zm0 3v2h5v-2H8z"/></svg>
+      {% elif kind == 'topic' %}
+      <svg viewBox="0 0 24 24"><path d="M10 4h4l-1 5h4l-7 11 1-6H7l3-10z"/></svg>
+      {% elif kind == 'goods' %}
+      <svg viewBox="0 0 24 24"><path d="M7 4h10l1 2h3v2h-1l-1.2 7.2A2 2 0 0116.82 17H9a2 2 0 01-1.98-1.8L5.8 8H4V6h3l1-2zm1.24 2h7.52l-.5-1H8.74l-.5 1zM9 19a2 2 0 110 4 2 2 0 010-4zm8 0a2 2 0 110 4 2 2 0 010-4z"/></svg>
+      {% elif kind == 'at' %}
+      <svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 018 8v3a3 3 0 01-5.83 1H14a4 4 0 10-4 4h3v2h-3a6 6 0 110-12h5v5a1 1 0 102 0v-3a6 6 0 10-6 6v2a8 8 0 010-16z"/></svg>
+      {% endif %}
+    {%- endmacro %}
+
+    {% macro render_verify_icon(official_type) -%}
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9.55 16.62 5.38 12.45l1.41-1.41 2.76 2.76 7.66-7.66 1.41 1.41z"/>
+      </svg>
+    {%- endmacro %}
+
+    {% macro render_media_block(block) -%}
+      {% set external_badges = block.style in ['hero', 'article', 'compact'] %}
+      {% set shell_classes = 'media-shell' %}
+      {% if external_badges and (block.badge or block.right_text) %}
+        {% set shell_classes = shell_classes ~ ' with-badges' %}
+      {% endif %}
+      {% if external_badges and block.badge %}
+        {% set shell_classes = shell_classes ~ ' has-left' %}
+      {% endif %}
+      {% if external_badges and block.right_text %}
+        {% set shell_classes = shell_classes ~ ' has-right' %}
+      {% endif %}
+      <div class="{{ shell_classes }}">
+        {% if external_badges and block.badge %}
+        <span class="sub-badge left">{{ block.badge.text }}</span>
+        {% endif %}
+        {% if external_badges and block.right_text %}
+        <span class="sub-badge right">{{ block.right_text }}</span>
+        {% endif %}
+      {% if block.style == 'hero' %}
+      <div class="media-card hero">
+        {% if block.cover_path_uri %}
+        <div class="cover-wrapper">
+          <img src="{{ block.cover_path_uri | safe }}" class="media-cover" alt="cover" />
+          {% if block.duration_text or block.status_text %}
+          <div class="cover-overlay">
+            {% if block.status_text %}<span class="overlay-pill">{{ block.status_text }}</span>{% else %}<span></span>{% endif %}
+            {% if block.duration_text %}<span class="overlay-pill">{{ block.duration_text }}</span>{% endif %}
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% if block.title %}<div class="media-title">{{ block.title }}</div>{% endif %}
+        {% if block.text %}<div class="media-text">{{ block.text }}</div>{% endif %}
+        {% if block.subtitle %}<div class="media-subtitle">{{ block.subtitle }}</div>{% endif %}
+      </div>
+      {% elif block.style == 'article' %}
+      <div class="media-card article">
+        {% if block.images %}
+          {% set count = block.images|length %}
+          {% if count == 1 %}
+          <img src="{{ block.images[0].path_uri | safe }}" class="single-image" alt="article cover" />
+          {% else %}
+            {% set cols = 3 %}
+            {% if count == 2 or count == 4 %}{% set cols = 2 %}{% endif %}
+            <div class="image-grid cols-{{ cols }}">
+              {% for img in block.images[:9] %}
+              <div class="grid-item">
+                <img src="{{ img.path_uri | safe }}" alt="article cover" />
+                {% if loop.last and count > 9 %}
+                <div class="more-count">+{{ count - 9 }}</div>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endif %}
+        {% if block.title %}<div class="media-title">{{ block.title }}</div>{% endif %}
+        {% if block.text %}<div class="media-text">{{ block.text }}</div>{% endif %}
+      </div>
+      {% else %}
+      <div class="media-card {{ block.style }}">
+        {% if block.label %}
+        <div class="media-left-meta"><span class="meta-pill">{{ block.label }}</span></div>
+        {% endif %}
+        <div class="media-row">
+          {% if block.cover_path_uri %}
+          <div class="media-thumb">
+            <img src="{{ block.cover_path_uri | safe }}" alt="cover" />
+            {% if block.duration_text %}
+            <span class="overlay-pill">{{ block.duration_text }}</span>
+            {% endif %}
+          </div>
+          {% endif %}
+          <div class="media-content">
+            {% if block.style not in ['compact'] and (block.badge or block.right_text or block.status_text) %}
+            <div class="media-meta">
+              <div class="media-left-meta">
+                {% if block.badge %}<span class="media-pill">{{ block.badge.text }}</span>{% endif %}
+                {% if block.status_text %}<span class="meta-pill">{{ block.status_text }}</span>{% endif %}
+              </div>
+              {% if block.right_text %}<span class="meta-pill">{{ block.right_text }}</span>{% endif %}
+            </div>
+            {% endif %}
+            {% if block.title %}<div class="media-title">{{ block.title }}</div>{% endif %}
+            {% if block.subtitle %}<div class="media-subtitle">{{ block.subtitle }}</div>{% endif %}
+            {% if block.extra %}<div class="media-extra">{{ block.extra }}</div>{% endif %}
+          </div>
+        </div>
+      </div>
+      {% endif %}
+      </div>
+    {%- endmacro %}
+
+    {% macro render_card(card, is_repost=False) -%}
+    <div class="{% if not is_repost %}card-wrapper{% if card.top_label %} has-top-left{% endif %}{% if card.top_right_text %} has-top-right{% endif %}{% if card.footer_text %} with-footer{% endif %}{% endif %}">
+      {% if not is_repost and card.top_label %}
+      <span class="top-badge left">
+        {{ render_top_badge_icon(card.top_icon) }}
+        {{ card.top_label }}
+      </span>
+      {% endif %}
+      {% if not is_repost and card.top_right_text %}
+      <span class="top-badge right">{{ card.top_right_text }}</span>
+      {% endif %}
+
+      <div class="card {% if is_repost %}repost{% endif %}">
+        {% if card.author %}
+        <div class="header">
+          <div class="avatar-container{% if not card.author.has_pendant %} no-pendant{% endif %}">
+            {% if not card.author.has_pendant %}
+            <div class="avatar-backdrop"></div>
+            <div class="avatar-frame-ring"></div>
+            {% endif %}
+            {% if card.author.avatar_path_uri %}
+            <img src="{{ card.author.avatar_path_uri | safe }}" class="avatar" alt="avatar" />
+            {% endif %}
+            {% if card.author.pendant_path_uri %}
+            <img src="{{ card.author.pendant_path_uri | safe }}" class="pendant-frame" alt="pendant" />
+            {% endif %}
+            {% if card.author.official_desc %}
+            <span class="verify-mark {% if card.author.official_type == 0 %}personal{% else %}org{% endif %}">
+              {{ render_verify_icon(card.author.official_type) }}
+            </span>
+            {% endif %}
+          </div>
+
+          <div class="user-info">
+            <div class="username-row">
+              <span class="username" {% if card.author.vip_nickname_color %}style="color: {{ card.author.vip_nickname_color }}"{% else %}style="color: var(--text-primary)"{% endif %}>
+                {{ card.author.name }}
+              </span>
+            </div>
+
+            {% if card.formartted_datetime or card.author.icon_badge_uri or card.author.icon_badge_text %}
+            <div class="meta-row">
+              {% if card.formartted_datetime %}
+              <div class="time">{{ card.formartted_datetime }}</div>
+              {% endif %}
+              {% if card.author.icon_badge_uri %}
+              <img src="{{ card.author.icon_badge_uri | safe }}" class="icon-badge-inline" alt="{{ card.author.icon_badge_text or 'badge' }}" />
+              {% elif card.author.icon_badge_text %}
+              <span class="status-chip">{{ card.author.icon_badge_text }}</span>
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+
+          {% if not is_repost and card.ornament_mode == 'FanCard' and card.author.decorate_card_uri %}
+          <div class="author-aside">
+            <div class="decorate-ornament">
+              <img src="{{ card.author.decorate_card_uri | safe }}" class="ornament-img decorate-img{% if card.author.use_compact_decorate %} compact{% endif %}" alt="decorate" />
+              {% if card.author.show_decorate_fan_overlay %}
+              <span class="decorate-fan-count" style="color: {{ card.author.decorate_fan_color_css }}">{{ card.author.decorate_fan_label }}</span>
+              {% endif %}
+            </div>
+          </div>
+          {% elif not is_repost and card.ornament_mode == 'QrCode' and card.qr_code_uri %}
+          <div class="author-aside">
+            <img src="{{ card.qr_code_uri }}" class="ornament-img qr-ornament" alt="dynamic qrcode" />
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        <div class="content-body">
+          {% for block in card.blocks %}
+            {% if block.kind == 'headline' %}
+            <div class="title">{{ block.title }}</div>
+            {% elif block.kind == 'topic' %}
+            <div class="topic-box"># {{ block.text }}</div>
+            {% elif block.kind == 'dispute' %}
+            <div class="dispute-box">
+              <div class="dispute-title">{{ block.title }}</div>
+              {% if block.text %}<div class="dispute-text">{{ block.text }}</div>{% endif %}
+            </div>
+            {% elif block.kind == 'richtext' %}
+            <div class="rich-text">
+              {% for node in block.nodes %}
+                {% if node.kind == 'emoji' and node.icon_uri %}
+                <img src="{{ node.icon_uri | safe }}" class="rich-emoji" alt="{{ node.text }}" />
+                {% elif node.kind == 'text' %}
+                <span class="rich-node">{{ node.text }}</span>
+                {% else %}
+                <span class="rich-link">
+                  {{ render_rich_icon(node.kind) }}
+                  <span class="rich-link-text">{{ node.text }}</span>
+                </span>
+                {% endif %}
+              {% endfor %}
+            </div>
+            {% elif block.kind == 'gallery' %}
+              {% set count = block.images|length %}
+              {% if count == 1 %}
+              <img src="{{ block.images[0].path_uri | safe }}" class="single-image" alt="image" />
+              {% elif count > 1 %}
+                {% set cols = 3 %}
+                {% if count == 2 or count == 4 %}{% set cols = 2 %}{% endif %}
+                <div class="image-grid cols-{{ cols }}">
+                  {% for img in block.images[:9] %}
+                  <div class="grid-item">
+                    <img src="{{ img.path_uri | safe }}" alt="image" />
+                    {% if loop.last and count > 9 %}
+                    <div class="more-count">+{{ count - 9 }}</div>
+                    {% endif %}
+                  </div>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            {% elif block.kind == 'media' %}
+            {{ render_media_block(block) }}
+            {% elif block.kind == 'placeholder' %}
+            <div class="placeholder-card">
+              {% if block.background_path_uri %}
+              <img src="{{ block.background_path_uri | safe }}" class="placeholder-bg" alt="background" />
+              <div class="placeholder-mask"></div>
+              {% endif %}
+              <div class="placeholder-content">
+                {% if block.icon_path_uri %}
+                <img src="{{ block.icon_path_uri | safe }}" class="placeholder-icon" alt="lock" />
+                {% else %}
+                <div class="placeholder-lock">🔒</div>
+                {% endif %}
+                <div class="placeholder-title">{{ block.title }}</div>
+                <div class="placeholder-text">{{ block.text }}</div>
+              </div>
+            </div>
+            {% elif block.kind == 'info' %}
+            <div class="info-box">{{ block.text }}</div>
+            {% elif block.kind == 'repost' and block.nested_card %}
+            {{ render_card(block.nested_card, is_repost=True) }}
+            {% endif %}
+          {% endfor %}
+        </div>
+
+      </div>
+      {% if not is_repost and card.footer_text %}
+      <div class="footer-note align-{{ card.footer_align }}">{{ card.footer_text }}</div>
+      {% endif %}
+    </div>
+    {%- endmacro %}
+
+    {{ render_card(card) }}
+    {% endautoescape %}
+  </body>
+</html>

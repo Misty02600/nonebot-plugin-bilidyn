@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bilibili Dynamic Help Card</title>
+    <style>
+      :root {
+        --canvas-width: 940px;
+        --page-padding: 12px;
+        --panel-padding: 28px;
+        --radius-panel: 14px;
+        --top-badge-height: 36px;
+        --top-badge-radius: 7px;
+        --radius-pill: 999px;
+        --radius-chip: 8px;
+        --text-main: #214357;
+        --text-subtle: #56768b;
+        --text-soft: #70909f;
+        --panel-bg: rgba(255, 255, 255, 0.72);
+        --panel-border: rgba(255, 255, 255, 0.68);
+        --shadow-panel: 0 24px 80px rgba(62, 123, 145, 0.16);
+        --section-gradient: linear-gradient(135deg, #ff4f90 0%, #ff5f8f 100%);
+        --token-prefix: linear-gradient(135deg, #33d3c2 0%, #4bd0b9 100%);
+        --token-command-bg: rgba(255, 255, 255, 0.95);
+        --token-command-text: #38c8be;
+        --token-required: linear-gradient(135deg, #54cfff 0%, #4fbdf4 100%);
+        --token-optional: linear-gradient(135deg, #ff8d69 0%, #ff6d75 100%);
+        --token-action: linear-gradient(135deg, #79d1ff 0%, #5cc6ff 100%);
+        --token-meta: linear-gradient(135deg, #eefbff 0%, #def7f6 100%);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        width: var(--canvas-width);
+        padding: var(--page-padding);
+        font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        color: var(--text-main);
+        background:
+          radial-gradient(circle at top left, rgba(255, 255, 255, 0.65), transparent 32%),
+          linear-gradient(180deg, #c2cbf1 0%, #d3e8f6 42%, #cdf6eb 100%);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .shell-wrapper {
+        position: relative;
+        width: 100%;
+        padding-top: var(--top-badge-height);
+      }
+
+      .shell {
+        position: relative;
+        width: 100%;
+        border-radius: var(--radius-panel);
+        border-top-left-radius: 0;
+        border-top-right-radius: 0;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(245, 255, 253, 0.75));
+        border: 2px solid var(--panel-border);
+        box-shadow: var(--shadow-panel);
+        padding: 30px var(--panel-padding) 26px;
+        overflow: hidden;
+      }
+
+      .shell::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at top right, rgba(86, 215, 255, 0.18), transparent 28%),
+          radial-gradient(circle at bottom left, rgba(255, 105, 135, 0.12), transparent 32%);
+        pointer-events: none;
+      }
+
+      .badge {
+        position: absolute;
+        top: 0;
+        z-index: 3;
+        min-height: var(--top-badge-height);
+        padding: 0 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border-radius: var(--top-badge-radius) var(--top-badge-radius) 0 0;
+        border: 2px solid rgba(255, 255, 255, 0.78);
+        border-bottom: none;
+        backdrop-filter: blur(30px) saturate(1.4);
+        -webkit-backdrop-filter: blur(30px) saturate(1.4);
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1;
+        box-shadow: 0 12px 24px rgba(61, 108, 132, 0.12);
+      }
+
+      .badge.left {
+        left: 0;
+        color: #11b7ea;
+        background: rgba(255, 255, 255, 0.82);
+      }
+
+      .badge.right {
+        right: 0;
+        color: #fff;
+        background: linear-gradient(135deg, #57d5ff 0%, #4bc3ff 100%);
+      }
+
+      .badge svg {
+        width: 18px;
+        height: 18px;
+        fill: currentColor;
+        flex-shrink: 0;
+      }
+
+      .hero {
+        position: relative;
+        z-index: 1;
+      }
+
+      .hero-title {
+        display: inline-flex;
+        align-self: stretch;
+        justify-content: center;
+        align-items: center;
+        min-height: 46px;
+        padding: 0 24px;
+        border-radius: var(--radius-pill);
+        color: #fff;
+        font-size: 34px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        background: linear-gradient(135deg, #52cdf5 0%, #48bfe7 100%);
+        box-shadow: 0 14px 28px rgba(72, 191, 231, 0.28);
+      }
+
+      .hero-subtitle {
+        text-align: center;
+        font-size: 17px;
+        color: var(--text-subtle);
+      }
+
+      .tag-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        justify-content: center;
+      }
+
+      .feature-tag {
+        padding: 7px 14px;
+        border-radius: var(--radius-pill);
+        background: rgba(255, 255, 255, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.86);
+        color: #3f768c;
+        font-size: 14px;
+        font-weight: 600;
+        box-shadow: 0 8px 18px rgba(68, 126, 145, 0.08);
+      }
+
+      .legend-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-top: 4px;
+      }
+
+      .legend-item {
+        background: rgba(255, 255, 255, 0.58);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        border-radius: 12px;
+        padding: 16px 16px 14px;
+        box-shadow: 0 12px 24px rgba(67, 124, 145, 0.08);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .legend-title {
+        font-size: 17px;
+        font-weight: 700;
+        color: #33cfc5;
+      }
+
+      .legend-desc {
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--text-subtle);
+      }
+
+      .section-list {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .section {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .section-title {
+        align-self: stretch;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 20px;
+        border-radius: var(--radius-pill);
+        color: #fff;
+        background: var(--section-gradient);
+        font-size: 24px;
+        font-weight: 700;
+        box-shadow: 0 12px 24px rgba(255, 95, 143, 0.24);
+      }
+
+      .command-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 18px;
+      }
+
+      .command-card {
+        min-height: 132px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 16px 18px;
+        background: rgba(255, 255, 255, 0.58);
+        border: 1px solid rgba(255, 255, 255, 0.78);
+        border-radius: 12px;
+        box-shadow: 0 12px 28px rgba(68, 126, 145, 0.08);
+      }
+
+      .command-tokens {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .token {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 36px;
+        padding: 0 14px;
+        border-radius: var(--radius-chip);
+        font-size: 15px;
+        line-height: 1;
+        font-weight: 700;
+        box-shadow: 0 8px 18px rgba(82, 131, 149, 0.12);
+      }
+
+      .tone-prefix {
+        color: #fff;
+        background: var(--token-prefix);
+      }
+
+      .tone-command {
+        color: var(--token-command-text);
+        background: var(--token-command-bg);
+      }
+
+      .tone-required {
+        color: #fff;
+        background: var(--token-required);
+      }
+
+      .tone-optional {
+        color: #fff;
+        background: var(--token-optional);
+      }
+
+      .tone-action {
+        color: #fff;
+        background: var(--token-action);
+      }
+
+      .command-desc {
+        font-size: 14px;
+        line-height: 1.62;
+        color: #446579;
+        white-space: pre-line;
+      }
+
+      .permission {
+        margin-top: auto;
+        align-self: flex-start;
+        padding: 6px 12px;
+        border-radius: var(--radius-pill);
+        background: var(--token-meta);
+        color: var(--text-soft);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .footer {
+        position: relative;
+        z-index: 1;
+        margin-top: 8px;
+        text-align: right;
+        font-size: 15px;
+        color: var(--text-soft);
+      }
+    </style>
+  </head>
+  <body>
+    {% autoescape true %}
+    <div class="shell-wrapper">
+      <span class="badge left">
+        <svg viewBox="0 0 27 24.469" aria-hidden="true">
+          <path d="M25.766 5.49a4.59 4.59 0 0 1 1.229 3.465v10.673a4.711 4.711 0 0 1-1.4 3.433 4.94 4.94 0 0 1-3.454 1.408H4.853A4.829 4.829 0 0 1 1.41 23.034 5.16 5.16 0 0 1 0 19.417V8.954A5.073 5.073 0 0 1 1.41 5.49a5.014 5.014 0 0 1 3.443-1.377H6.4L5.065 2.752A1.555 1.555 0 0 1 4.61 1.6 1.554 1.554 0 0 1 6.217 0a1.575 1.575 0 0 1 1.155.454l3.865 3.66h4.641L19.807.454A1.663 1.663 0 0 1 20.988 0a1.575 1.575 0 0 1 1.155.454A1.565 1.565 0 0 1 22.6 1.6a1.564 1.564 0 0 1-.454 1.149l-1.337 1.364h1.545A4.906 4.906 0 0 1 25.766 5.49ZM23.72 9.165a1.645 1.645 0 0 0-.564-1.239 1.687 1.687 0 0 0-1.2-.517H5.065a1.8 1.8 0 0 0-1.243.517 1.774 1.774 0 0 0-.516 1.239v10.252a1.684 1.684 0 0 0 .516 1.239 1.7 1.7 0 0 0 1.243.517H21.958a1.649 1.649 0 0 0 1.229-.517 1.837 1.837 0 0 0 .533-1.239ZM9.782 11.417a1.789 1.789 0 0 1 .533 1.223V14.4A1.811 1.811 0 0 1 9.8 15.62a1.669 1.669 0 0 1-1.245.5 1.661 1.661 0 0 1-1.245-.5A1.811 1.811 0 0 1 6.792 14.4V12.64a1.789 1.789 0 0 1 .533-1.223 1.7 1.7 0 0 1 1.229-.527 1.786 1.786 0 0 1 1.229.527Zm10.1 0a1.789 1.789 0 0 1 .533 1.223V14.4A1.811 1.811 0 0 1 19.9 15.62a1.8 1.8 0 0 1-2.489 0A1.6 1.6 0 0 1 16.9 14.4V12.64a1.761 1.761 0 0 1 .527-1.223 1.7 1.7 0 0 1 2.457 0Z"/>
+        </svg>
+        帮助
+      </span>
+      <span class="badge right">常用指令</span>
+
+      <div class="shell">
+        <div class="hero">
+          {% if card.title %}
+          <div class="hero-title">{{ card.title }}</div>
+          {% endif %}
+          {% if card.subtitle %}
+          <div class="hero-subtitle">{{ card.subtitle }}</div>
+          {% endif %}
+
+          {% if card.feature_tags %}
+          <div class="tag-row">
+            {% for tag in card.feature_tags %}
+            <span class="feature-tag">{{ tag }}</span>
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          {% if card.legend_items %}
+          <div class="legend-grid">
+            {% for item in card.legend_items %}
+            <div class="legend-item">
+              <div class="legend-title">{{ item.title }}</div>
+              <div class="command-tokens">
+                <span class="token tone-{{ item.token.tone }}">{{ item.token.text }}</span>
+              </div>
+              <div class="legend-desc">{{ item.description }}</div>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          <div class="section-list">
+            {% for section in card.sections %}
+            <section class="section">
+              <div class="section-title">{{ section.title }}</div>
+              <div class="command-grid">
+                {% for command in section.commands %}
+                <div class="command-card">
+                  <div class="command-tokens">
+                    {% for token in command.tokens %}
+                    <span class="token tone-{{ token.tone }}">{{ token.text }}</span>
+                    {% endfor %}
+                  </div>
+                  {% if command.description %}
+                  <div class="command-desc">{{ command.description }}</div>
+                  {% endif %}
+                  {% if command.permission %}
+                  <div class="permission">{{ command.permission }}</div>
+                  {% endif %}
+                </div>
+                {% endfor %}
+              </div>
+            </section>
+            {% endfor %}
+          </div>
+
+          {% if card.footer_text %}
+          <div class="footer">{{ card.footer_text }}</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endautoescape %}
+  </body>
+</html>

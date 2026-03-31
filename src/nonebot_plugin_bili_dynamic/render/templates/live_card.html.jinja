@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bilibili Live Card</title>
+    <style>
+      :root {
+        --primary: #00a1d6;
+        --live-accent: #fb7299;
+        --grad-from: #f2c8d6;
+        --grad-via: #f5c8d8;
+        --grad-to: #f0a8c4;
+        --card-bg: rgba(255,255,255,0.60);
+        --text-primary: #1e293b;
+        --text-secondary: #64748b;
+        --canvas-width: 760px;
+        --canvas-padding: 20px;
+        --card-padding: 20px;
+        --card-gap: 10px;
+        --radius-card: 10px;
+        --radius-img: 10px;
+        --radius-sm: 5px;
+        --top-badge-height: 36px;
+        --top-badge-radius: 5px;
+        --badge-font-size: 22px;
+        --title-font-size: 30px;
+        --subtitle-font-size: 22px;
+        --footer-font-size: 22px;
+        --avatar-box-size: 104px;
+        --avatar-size: 64px;
+        --ornament-size: 90px;
+        --shadow-card: -2px -2px 8px rgba(0,0,0,0.03),
+                       6px 8px 24px rgba(0,0,0,0.10),
+                       12px 16px 48px rgba(0,0,0,0.08);
+      }
+
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+
+      body {
+        font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        width: calc(var(--canvas-width) + (var(--canvas-padding) * 2));
+        padding: var(--canvas-padding);
+        background: {{ card.background_gradient or "linear-gradient(160deg, #f2c8d6 0%, #f5c8d8 50%, #f0a8c4 100%)" }};
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .card-wrapper {
+        position: relative;
+        width: 100%;
+      }
+
+      .card-wrapper.has-top-left,
+      .card-wrapper.has-top-right {
+        padding-top: var(--top-badge-height);
+      }
+
+      .card-wrapper.with-footer {
+        display: flex;
+        flex-direction: column;
+        gap: var(--card-gap);
+      }
+
+      .card-wrapper.has-top-left > .card {
+        border-top-left-radius: 0;
+      }
+
+      .card-wrapper.has-top-right > .card {
+        border-top-right-radius: 0;
+      }
+
+      .card {
+        width: 100%;
+        background: var(--card-bg);
+        backdrop-filter: blur(40px) saturate(1.6);
+        -webkit-backdrop-filter: blur(40px) saturate(1.6);
+        border: 1.5px solid rgba(255,255,255,0.55);
+        border-radius: var(--radius-card);
+        box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255,255,255,0.4);
+        padding: var(--card-padding);
+        display: flex;
+        flex-direction: column;
+        gap: var(--card-gap);
+        overflow: hidden;
+      }
+
+      .top-badge {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--top-badge-height);
+        gap: 8px;
+        padding: 0 20px;
+        border-radius: var(--top-badge-radius) var(--top-badge-radius) 0 0;
+        font-size: var(--badge-font-size);
+        font-weight: 700;
+        line-height: 1.1;
+        position: absolute;
+        top: 0;
+        z-index: 5;
+        backdrop-filter: blur(40px) saturate(1.6);
+        -webkit-backdrop-filter: blur(40px) saturate(1.6);
+        border: 1.5px solid rgba(255,255,255,0.55);
+        border-bottom: none;
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+      }
+
+      .top-badge.left {
+        left: 0;
+        color: var(--primary);
+        background: rgba(255,255,255,0.76);
+      }
+
+      .top-badge.right {
+        right: 0;
+        color: #fff;
+        background: linear-gradient(135deg, #48c7f0, #6ad6ff);
+        letter-spacing: 0.02em;
+      }
+
+      .top-badge svg {
+        width: var(--subtitle-font-size);
+        height: var(--subtitle-font-size);
+        fill: currentColor;
+        flex-shrink: 0;
+      }
+
+      /* ── Header ── */
+      .header {
+        display: flex;
+        align-items: stretch;
+        gap: 16px;
+        position: relative;
+        min-height: var(--avatar-box-size);
+      }
+
+      .avatar-container {
+        position: relative;
+        width: var(--avatar-box-size);
+        height: var(--avatar-box-size);
+        flex-shrink: 0;
+      }
+
+      .avatar-backdrop {
+        position: absolute;
+        inset: 18px;
+        border-radius: 50%;
+        background: rgba(255,255,255,0.94);
+        box-shadow: 0 14px 30px rgba(251,114,153,0.16);
+      }
+
+      .avatar-frame-ring {
+        position: absolute;
+        inset: 17px;
+        border-radius: 50%;
+        background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(245,200,216,0.84));
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,0.72);
+      }
+
+      .avatar {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: var(--avatar-size);
+        height: var(--avatar-size);
+        border-radius: 50%;
+        object-fit: cover;
+        box-shadow: 0 8px 18px rgba(15,23,42,0.14);
+        z-index: 2;
+      }
+
+      .pendant-frame {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 96px;
+        height: 96px;
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      .verify-mark {
+        position: absolute;
+        right: 10px;
+        bottom: 10px;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid rgba(255,255,255,0.95);
+        box-shadow: 0 8px 16px rgba(15,23,42,0.14);
+        z-index: 5;
+      }
+
+      .verify-mark.personal {
+        background: linear-gradient(135deg, #ffb027, #ff8648);
+      }
+
+      .verify-mark.org {
+        background: linear-gradient(135deg, #43c57b, #00a1d6);
+      }
+
+      .verify-mark svg {
+        width: 13px;
+        height: 13px;
+        fill: white;
+      }
+
+      .user-info {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-width: 0;
+        flex: 1;
+        min-height: var(--avatar-box-size);
+        padding: 10px 0 12px;
+      }
+
+      .live-header-title {
+        font-size: var(--title-font-size);
+        font-weight: 700;
+        line-height: 1.1;
+        color: var(--text-primary);
+        word-break: break-word;
+      }
+
+      .live-header-meta {
+        font-size: var(--subtitle-font-size);
+        line-height: 1.1;
+        color: var(--text-secondary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* ── Live Badge ── */
+      .live-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: var(--live-accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 12px;
+        line-height: 1.4;
+      }
+
+      .live-dot {
+        width: 8px;
+        height: 8px;
+        background: #fff;
+        border-radius: 50%;
+        animation: pulse 1.5s ease-in-out infinite;
+      }
+
+      @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+      }
+
+      /* ── Badges ── */
+      .vip-badge {
+        display: inline-flex;
+        align-items: center;
+        font-size: 11px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        line-height: 1.2;
+        white-space: nowrap;
+        font-weight: 600;
+        background: linear-gradient(135deg, #f77062, #fe5196);
+        color: #fff;
+        border: 1px solid rgba(255,255,255,0.35);
+      }
+
+      .official-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        line-height: 1.2;
+        white-space: nowrap;
+        font-weight: 600;
+      }
+
+      .official-badge.personal {
+        background: linear-gradient(135deg, #ff6a00, #ee0979);
+        color: #fff;
+      }
+
+      .official-badge.org {
+        background: linear-gradient(135deg, #00a1d6, #0078d4);
+        color: #fff;
+      }
+
+      .fan-medal {
+        display: inline-flex;
+        align-items: stretch;
+        font-size: 12px;
+        border-radius: 999px;
+        overflow: hidden;
+        line-height: 1;
+        white-space: nowrap;
+        box-shadow: 0 8px 18px rgba(15,23,42,0.08);
+      }
+
+      .fan-medal-name {
+        padding: 4px 8px 4px 7px;
+        color: #fff;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        position: relative;
+      }
+
+      .fan-medal-name::after {
+        content: "";
+        position: absolute;
+        right: -9px;
+        top: 0;
+        width: 18px;
+        height: 100%;
+        background: inherit;
+        clip-path: polygon(0 0, 100% 50%, 0 100%);
+      }
+
+      .fan-medal-name svg {
+        width: 11px;
+        height: 11px;
+        fill: rgba(255,255,255,0.94);
+        flex-shrink: 0;
+      }
+
+      .fan-medal-level {
+        padding: 4px 8px 4px 14px;
+        background: rgba(255,255,255,0.95);
+        font-variant-numeric: tabular-nums;
+        font-weight: 700;
+      }
+
+      .status-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .status-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 1.2;
+        color: var(--text-secondary);
+        background: rgba(255,255,255,0.72);
+        border: 1px solid rgba(148,163,184,0.18);
+      }
+
+      .status-chip.nameplate {
+        padding: 3px 8px 3px 4px;
+      }
+
+      .nameplate-image {
+        height: 20px;
+        width: auto;
+        display: block;
+      }
+
+      .author-aside {
+        margin-left: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+      }
+
+      .ornament-img {
+        display: block;
+      }
+
+      .decorate-img {
+        height: var(--ornament-size);
+        width: auto;
+        border-radius: 12px;
+        border: 1px solid rgba(255,255,255,0.82);
+        box-shadow: 0 10px 20px rgba(15,23,42,0.10);
+        background: rgba(255,255,255,0.65);
+        padding: 2px;
+      }
+
+      .decorate-ornament {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .decorate-img.compact {
+        height: calc(var(--ornament-size) * 0.6);
+      }
+
+      .decorate-fan-count {
+        position: absolute;
+        right: 16px;
+        bottom: 8px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+      }
+
+      .qr-ornament {
+        width: var(--ornament-size);
+        height: var(--ornament-size);
+        image-rendering: pixelated;
+        filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.08));
+      }
+
+      /* ── Cover ── */
+      .cover-container {
+        position: relative;
+        width: 100%;
+        border-radius: var(--radius-img);
+        overflow: hidden;
+      }
+
+      .cover {
+        width: 100%;
+        display: block;
+        border-radius: var(--radius-img);
+      }
+
+      .area-tag {
+        position: absolute;
+        bottom: 10px;
+        left: 10px;
+        background: rgba(0,0,0,0.55);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 3px 10px;
+        border-radius: var(--radius-sm);
+        backdrop-filter: blur(8px);
+      }
+
+      /* ── Footer ── */
+      .footer-note {
+        font-size: var(--footer-font-size);
+        line-height: 1.4;
+        color: rgba(15, 23, 42, 0.56);
+        padding: 0 4px;
+      }
+
+      .footer-note.align-left {
+        text-align: left;
+      }
+
+      .footer-note.align-center {
+        text-align: center;
+      }
+
+      .footer-note.align-right {
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    {% macro render_live_badge_icon(icon_name) -%}
+      {% if icon_name == 'live' %}
+      <svg viewBox="0 0 18 20" aria-hidden="true">
+        <path d="M0 8a2 2 0 0 1 4 0v10a2 2 0 1 1-4 0V8zm7-6a2 2 0 0 1 4 0v16a2 2 0 1 1-4 0V2zm7 5a2 2 0 0 1 4 0v11a2 2 0 1 1-4 0V7z"/>
+      </svg>
+      {% endif %}
+    {%- endmacro %}
+    <div class="card-wrapper{% if card.top_label %} has-top-left{% endif %}{% if card.top_right_text %} has-top-right{% endif %}{% if card.footer_text %} with-footer{% endif %}">
+      {% if card.top_label %}
+      <span class="top-badge left">
+        {{ render_live_badge_icon(card.top_icon) }}
+        {{ card.top_label }}
+      </span>
+      {% endif %}
+      {% if card.top_right_text %}
+      <span class="top-badge right">{{ card.top_right_text }}</span>
+      {% endif %}
+    <div class="card">
+      <!-- Header -->
+      <div class="header">
+        {% if card.author %}
+        <div class="avatar-container">
+          <div class="avatar-backdrop"></div>
+          <div class="avatar-frame-ring"></div>
+          {% if card.author.avatar_path_uri %}
+          <img class="avatar" src="{{ card.author.avatar_path_uri }}" alt="avatar" />
+          {% endif %}
+        </div>
+
+        <div class="user-info">
+          {% if card.title %}
+          <div class="live-header-title">{{ card.title }}</div>
+          {% endif %}
+          {% if card.author.name or card.formatted_started_datetime %}
+          <div class="live-header-meta">
+            {{ card.author.name }}{% if card.author.name and card.formatted_started_datetime %}  {% endif %}{{ card.formatted_started_datetime or '' }}
+          </div>
+          {% endif %}
+        </div>
+
+        {% if card.ornament_mode == 'QrCode' and card.qr_code_uri %}
+        <div class="author-aside">
+          <img src="{{ card.qr_code_uri }}" class="ornament-img qr-ornament" alt="live qrcode" />
+        </div>
+        {% endif %}
+        {% endif %}
+      </div>
+
+      <!-- Cover -->
+      {% if card.cover_path_uri %}
+      <div class="cover-container">
+        <img class="cover" src="{{ card.cover_path_uri }}" alt="live cover" />
+        {% if card.area_name %}
+        <span class="area-tag">{{ card.area_name }}</span>
+        {% endif %}
+      </div>
+      {% endif %}
+
+    </div>
+    {% if card.footer_text %}
+    <div class="footer-note align-{{ card.footer_align }}">{{ card.footer_text }}</div>
+    {% endif %}
+    </div>
+  </body>
+</html>

@@ -1,14 +1,94 @@
-"""
-集成测试示例
-
-集成测试用于验证多个组件协同工作的行为，
-例如插件与适配器的交互、消息处理流程等。
-"""
+"""集成测试。"""
 
 import pytest
 from nonebug import App
+from nonebot.adapters.onebot.v11 import Adapter as OneBotV11Adapter
+from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
+from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message, PrivateMessageEvent
+from nonebot.adapters.onebot.v11.event import Sender
+
+_msg_ids = iter(range(1_000_000))
+
+
+def _create_private_event(message: str) -> PrivateMessageEvent:
+    """构造私聊消息事件。"""
+    return PrivateMessageEvent(
+        time=0,
+        self_id=10000,
+        post_type="message",
+        sub_type="friend",
+        user_id=20000,
+        message_type="private",
+        message_id=next(_msg_ids),
+        message=Message(message),
+        original_message=Message(message),
+        raw_message=message,
+        font=0,
+        sender=Sender(user_id=20000, nickname="tester"),
+        to_me=True,
+    )
+
+
+def _create_group_event(message: str, group_id: int = 10001) -> GroupMessageEvent:
+    """构造群聊消息事件。"""
+    return GroupMessageEvent(
+        time=0,
+        self_id=10000,
+        post_type="message",
+        sub_type="normal",
+        user_id=20000,
+        message_type="group",
+        message_id=next(_msg_ids),
+        message=Message(message),
+        original_message=Message(message),
+        raw_message=message,
+        font=0,
+        sender=Sender(user_id=20000, nickname="tester", role="admin"),
+        to_me=True,
+        group_id=group_id,
+    )
 
 
 @pytest.mark.asyncio
-async def test_placeholder(app: App):
-    """占位测试，确保集成测试目录可正常运行"""
+async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
+    """测试插件启动时会先校验凭据，再注册调度任务。"""
+    import nonebot_plugin_bili_dynamic as plugin
+
+    calls: list[str] = []
+
+    async def fake_ensure_credential_valid():
+        calls.append("credential")
+        return None
+
+    def fake_setup_scheduler() -> None:
+        calls.append("scheduler")
+
+    monkeypatch.setattr(plugin, "ensure_credential_valid", fake_ensure_credential_valid)
+    monkeypatch.setattr(plugin, "setup_scheduler", fake_setup_scheduler)
+
+    await plugin._startup()
+
+    assert calls == ["credential", "scheduler"]
+
+
+@pytest.mark.asyncio
+async def test_bili_help_command_with_nonebug(app: App):
+    """测试 bili 空参数时返回帮助文本。"""
+    from nonebot_plugin_bili_dynamic import command
+
+    async def fake_render_help_card() -> bytes:
+        raise RuntimeError("render unavailable in test")
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(command, "render_help_card", fake_render_help_card)
+
+    async with app.test_matcher(command.bili_cmd) as ctx:
+        adapter = ctx.create_adapter(base=OneBotV11Adapter)
+        bot = ctx.create_bot(base=OneBotV11Bot, adapter=adapter, self_id="10000")
+        event = _create_private_event("bili")
+
+        ctx.receive_event(bot, event)
+        ctx.should_call_send(event, command.bili_cmd.command().get_help())
+        ctx.should_finished(command.bili_cmd)
+
+    monkeypatch.undo()
