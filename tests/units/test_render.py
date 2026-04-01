@@ -4,54 +4,6 @@ from pathlib import Path
 import pytest
 
 
-def _set_render_config(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    ornament: str = "FanCard",
-    badge_left: bool = True,
-    badge_right: bool = False,
-    dynamic_footer: str = "",
-    live_footer: str = "",
-    footer_align: str = "left",
-    default_color: str = "#d3edfa",
-    hue_step: int = 30,
-    lock_sb: bool = True,
-    saturation: float = 0.25,
-    brightness: float = 1.0,
-) -> None:
-    import nonebot_plugin_bili_dynamic.render as render_mod
-
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render, "default_color", default_color
-    )
-    monkeypatch.setattr(render_mod.plugin_config.bili_render, "card_ornament", ornament)
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render.color_generator, "hue_step", hue_step
-    )
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render.color_generator, "lock_sb", lock_sb
-    )
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render.color_generator, "saturation", saturation
-    )
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render.color_generator, "brightness", brightness
-    )
-    monkeypatch.setattr(render_mod.plugin_config.bili_render.badge, "left", badge_left)
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render.badge, "right", badge_right
-    )
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render, "dynamic_footer", dynamic_footer
-    )
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render, "live_footer", live_footer
-    )
-    monkeypatch.setattr(
-        render_mod.plugin_config.bili_render, "footer_align", footer_align
-    )
-
-
 def _install_fake_downloaders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     counter = {"value": 0}
 
@@ -83,7 +35,6 @@ async def test_build_card_parses_opus_and_rich_text(monkeypatch, tmp_path):
     from nonebot_plugin_bili_dynamic.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(monkeypatch, ornament="QrCode", badge_right=True)
 
     item = {
         "type": "DYNAMIC_TYPE_DRAW",
@@ -138,8 +89,8 @@ async def test_build_card_parses_opus_and_rich_text(monkeypatch, tmp_path):
     ]
     assert card.top_label == "动态"
     assert card.top_icon == "bilibili"
-    assert card.top_right_text == "1029210402684141574"
-    assert card.qr_code_uri.startswith("data:image/png;base64,")
+    assert card.top_right_text == ""
+    assert card.qr_code_uri == ""
     assert card.author is not None
     assert card.author.icon_badge_path is not None
     assert any(node.kind == "emoji" for node in card.blocks[1].nodes)
@@ -151,7 +102,6 @@ async def test_build_card_places_repost_before_additional(monkeypatch, tmp_path)
     from nonebot_plugin_bili_dynamic.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(monkeypatch, badge_right=True)
 
     item = {
         "type": "DYNAMIC_TYPE_FORWARD",
@@ -212,7 +162,7 @@ async def test_build_card_places_repost_before_additional(monkeypatch, tmp_path)
     assert [link.label for link in card.links] == ["动态", "原动态"]
     assert card.top_label == "转发动态"
     assert card.top_icon == "forward"
-    assert card.top_right_text == "999"
+    assert card.top_right_text == ""
     assert card.blocks[1].nested_card is not None
     assert card.blocks[1].nested_card.blocks[0].style == "compact"
     assert card.blocks[1].nested_card.blocks[0].right_text == "av123  |  BV1xx411c7mD"
@@ -224,7 +174,6 @@ async def test_build_card_parses_live_rcmd_links(monkeypatch, tmp_path):
     from nonebot_plugin_bili_dynamic.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(monkeypatch, badge_right=True)
 
     live_payload = {
         "live_play_info": {
@@ -263,7 +212,7 @@ async def test_build_card_parses_live_rcmd_links(monkeypatch, tmp_path):
     assert block.style == "compact"
     assert block.status_text == "直播中"
     assert block.right_text == "5082"
-    assert card.top_right_text == "777"
+    assert card.top_right_text == ""
     assert [link.url for link in card.links] == [
         "https://live.bilibili.com/5082",
         "https://t.bilibili.com/777",
@@ -275,7 +224,6 @@ async def test_build_card_formats_archive_badges_like_mirai(monkeypatch, tmp_pat
     from nonebot_plugin_bili_dynamic.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(monkeypatch, badge_right=True)
 
     item = {
         "type": "DYNAMIC_TYPE_AV",
@@ -319,7 +267,6 @@ async def test_build_card_renders_exclusive_placeholder(monkeypatch, tmp_path):
     from nonebot_plugin_bili_dynamic.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(monkeypatch)
 
     item = {
         "type": "DYNAMIC_TYPE_DRAW",
@@ -387,7 +334,6 @@ async def test_build_live_card_uses_mirai_style_header_data(monkeypatch, tmp_pat
     from nonebot_plugin_bili_dynamic.render import _build_live_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(monkeypatch, ornament="QrCode", badge_right=True)
 
     target = TargetState(
         uid=1,
@@ -407,13 +353,13 @@ async def test_build_live_card_uses_mirai_style_header_data(monkeypatch, tmp_pat
     )
 
     assert card.title == "今晚十点开播"
-    assert card.top_right_text == "5082"
+    assert card.top_right_text == ""
     assert card.started_at == 1738470120
     assert card.formatted_started_datetime is not None
     assert card.author is not None
     assert card.author.use_compact_decorate is True
     assert card.cover_path is not None
-    assert card.qr_code_uri.startswith("data:image/png;base64,")
+    assert card.qr_code_uri == ""
 
 
 @pytest.mark.asyncio
@@ -421,7 +367,6 @@ async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp
     from nonebot_plugin_bili_dynamic.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(monkeypatch)
 
     item = {
         "type": "DYNAMIC_TYPE_DRAW",
@@ -454,55 +399,11 @@ async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp
 
 
 @pytest.mark.asyncio
-async def test_build_card_renders_footer_template(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.render import _build_card
-
-    _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(
-        monkeypatch,
-        dynamic_footer="{type}ID: {id} @{name} {time}",
-        footer_align="center",
-    )
-
-    item = {
-        "type": "DYNAMIC_TYPE_WORD",
-        "id_str": "2048",
-        "modules": {
-            "module_author": {
-                "name": "页脚用户",
-                "mid": 88,
-                "face": "https://example.com/face.jpg",
-                "pub_ts": 1738470120,
-            },
-            "module_dynamic": {
-                "desc": {
-                    "text": "测试页脚",
-                    "rich_text_nodes": [
-                        {"type": "RICH_TEXT_NODE_TYPE_TEXT", "text": "测试页脚"}
-                    ],
-                }
-            },
-        },
-    }
-
-    card = await _build_card(item)
-
-    assert card.footer_align == "center"
-    assert card.footer_text.startswith("动态ID: 2048 @页脚用户 ")
-
-
-@pytest.mark.asyncio
-async def test_build_card_uses_theme_color_for_gradient_and_qr(monkeypatch, tmp_path):
+async def test_build_card_uses_theme_color_for_gradient(monkeypatch, tmp_path):
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
     from nonebot_plugin_bili_dynamic.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
-    _set_render_config(
-        monkeypatch,
-        ornament="QrCode",
-        default_color="#112233",
-        lock_sb=False,
-    )
 
     item = {
         "type": "DYNAMIC_TYPE_WORD",
@@ -529,16 +430,9 @@ async def test_build_card_uses_theme_color_for_gradient_and_qr(monkeypatch, tmp_
 
     card = await _build_card(item, target)
 
-    assert "#123456" in card.background_gradient
-    assert card.qr_code_uri.startswith("data:image/png;base64,")
-
-
-def test_build_qr_code_uri_returns_data_uri():
-    from nonebot_plugin_bili_dynamic.render.qr import build_qr_code_uri
-
-    uri = build_qr_code_uri("https://t.bilibili.com/123", "#fb7299")
-
-    assert uri.startswith("data:image/png;base64,")
+    assert card.background_gradient.startswith("linear-gradient(")
+    assert "#d3edfa" not in card.background_gradient
+    assert card.qr_code_uri == ""
 
 
 def test_build_help_card_lists_current_features():

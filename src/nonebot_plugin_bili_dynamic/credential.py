@@ -2,38 +2,102 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from bilibili_api import Credential
 from bilibili_api import user as bili_user
-from nonebot import logger
+from bilibili_api.exceptions import ResponseCodeException
+from nonebot import get_bots, logger
 
-from .config import plugin_config
+from .config import SUPERUSERS
 from .core.data_models import CredentialData
 from .infra.data_manager import data_manager
 
+_LOGIN_INVALID_NOTIFY_MESSAGE = "B站登录已失效，请超管执行 bili login 重新登录"
+_login_invalid_notified = False
+_login_invalid_notify_lock = asyncio.Lock()
 
-def load_credential_from_config() -> CredentialData | None:
-    """从插件配置读取凭据。
 
-    Returns:
-        CredentialData | None: 配置中的凭据，不存在时返回 None。
-    """
-    credential_config = plugin_config.bili_credential
-    credential = CredentialData(
-        sessdata=credential_config.sessdata,
-        bili_jct=credential_config.bili_jct,
-        buvid3=credential_config.buvid3,
-        dedeuserid=credential_config.dedeuserid,
-        ac_time_value=credential_config.ac_time_value,
-    )
-    if not credential.is_configured():
+def _get_onebot11_bot_class():
+    try:
+        from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
+    except Exception:
         return None
-    return credential
+    return OneBotV11Bot
+
+
+def _iter_active_onebot11_bots() -> list[object]:
+    onebot11_bot = _get_onebot11_bot_class()
+    if onebot11_bot is None:
+        return []
+    return [bot for bot in get_bots().values() if isinstance(bot, onebot11_bot)]
+
+
+def get_login_notice_superuser() -> str | None:
+    """返回用于接收登录失效提醒的超管 ID。"""
+    if not SUPERUSERS:
+        return None
+    return sorted(str(user_id) for user_id in SUPERUSERS)[0]
+
+
+def is_login_invalid_error(exc: Exception) -> bool:
+    """判断异常是否代表 B 站登录已失效。"""
+    return isinstance(exc, ResponseCodeException) and exc.code == -101
+
+
+async def notify_login_invalid_once(
+    message: str = _LOGIN_INVALID_NOTIFY_MESSAGE,
+) -> bool:
+    """在当前失效周期内仅提醒一次超管重新登录。"""
+    global _login_invalid_notified
+
+    async with _login_invalid_notify_lock:
+        if _login_invalid_notified:
+            return False
+        _login_invalid_notified = True
+
+    superuser = get_login_notice_superuser()
+    if superuser is None:
+        logger.warning(f"{message}，但当前未配置 SUPERUSERS，无法发送私聊提醒")
+        return False
+
+    try:
+        user_id = int(superuser)
+    except ValueError:
+        logger.warning(
+            f"{message}，但首个 SUPERUSER {superuser!r} 不是数字，无法发送私聊提醒"
+        )
+        return False
+
+    bots = _iter_active_onebot11_bots()
+    if not bots:
+        logger.warning(
+            f"{message}，但当前没有可用的 OneBot V11 连接，无法私聊超管 {superuser}"
+        )
+        return False
+
+    try:
+        await bots[0].call_api("send_private_msg", user_id=user_id, message=message)
+        logger.warning(f"{message}，已提醒首个超管 {superuser}")
+        return True
+    except Exception:
+        logger.exception(f"检测到 B 站登录失效，但私聊超管 {superuser} 失败")
+        return False
+
+
+def reset_login_invalid_notify_state() -> None:
+    """在登录恢复后重新允许发送失效提醒。"""
+    global _login_invalid_notified
+
+    if _login_invalid_notified:
+        logger.info("B站登录状态已恢复，重新启用失效提醒")
+    _login_invalid_notified = False
 
 
 def load_credential_data() -> tuple[CredentialData | None, str]:
     """按优先级加载当前可用凭据。
 
-    优先级为：二维码登录持久化结果 > 配置文件。
+    当前仅使用二维码登录持久化结果。
 
     Returns:
         tuple[CredentialData | None, str]: 凭据数据和来源标识。
@@ -41,10 +105,6 @@ def load_credential_data() -> tuple[CredentialData | None, str]:
     stored = data_manager.get_credential_data()
     if stored.is_configured():
         return stored, "stored"
-
-    config_credential = load_credential_from_config()
-    if config_credential is not None:
-        return config_credential, "config"
     return None, "none"
 
 
@@ -75,7 +135,11 @@ async def ensure_credential_valid() -> Credential | None:
 
     try:
         is_valid = await credential.check_valid()
-    except Exception:
+    except Exception as exc:
+        if is_login_invalid_error(exc):
+            await notify_login_invalid_once()
+            logger.warning("启动校验时发现 B 站登录已失效，请重新登录")
+            return None
         logger.exception("校验 B 站凭据失败")
         return credential
 
@@ -89,21 +153,28 @@ async def ensure_credential_valid() -> Credential | None:
                 source = "refreshed"
                 logger.info("B 站凭据已自动刷新并保存")
             else:
+                await notify_login_invalid_once()
                 logger.error("B 站凭据已失效，且当前无法自动刷新，请重新登录")
                 return None
-        except Exception:
-            logger.exception("刷新 B 站凭据失败，请重新登录")
+        except Exception as exc:
+            if is_login_invalid_error(exc):
+                await notify_login_invalid_once()
+                logger.warning("刷新 B 站凭据时发现登录已失效，请重新登录")
+            else:
+                logger.exception("刷新 B 站凭据失败，请重新登录")
             return None
+
+    reset_login_invalid_notify_state()
 
     try:
         self_info = await bili_user.get_self_info(credential)
         uid = self_info.get("mid")
-        if source == "config":
-            data_manager.save_credential_data(
-                CredentialData.from_credential(credential)
-            )
         logger.info(f"B 站凭据可用，当前账号 UID: {uid}，来源: {source}")
-    except Exception:
+    except Exception as exc:
+        if is_login_invalid_error(exc):
+            await notify_login_invalid_once()
+            logger.warning("获取登录账号信息时发现 B 站登录已失效，请重新登录")
+            return None
         logger.exception("B 站凭据已通过校验，但获取账号信息失败")
 
     return credential

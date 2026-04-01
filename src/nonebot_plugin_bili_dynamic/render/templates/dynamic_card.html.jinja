@@ -1245,10 +1245,6 @@
               {% endif %}
             </div>
           </div>
-          {% elif not is_repost and card.ornament_mode == 'QrCode' and card.qr_code_uri %}
-          <div class="author-aside">
-            <img src="{{ card.qr_code_uri }}" class="ornament-img qr-ornament" alt="dynamic qrcode" />
-          </div>
           {% endif %}
         </div>
         {% endif %}

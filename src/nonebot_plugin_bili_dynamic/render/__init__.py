@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from colorsys import hsv_to_rgb, rgb_to_hsv
 from collections.abc import Mapping
+from colorsys import hsv_to_rgb, rgb_to_hsv
 from datetime import datetime
 from pathlib import Path
 from string import hexdigits
@@ -13,7 +13,6 @@ from typing import Any
 import nonebot_plugin_localstore as store
 from nonebot import require
 
-from ..config import plugin_config
 from ..core.data_models import TargetState
 from .downloader import download_image, download_images
 from .models import (
@@ -30,13 +29,20 @@ from .models import (
     HelpToken,
     LiveCard,
 )
-from .qr import build_qr_code_uri
 
 require("nonebot_plugin_htmlrender")
 from nonebot_plugin_htmlrender import template_to_pic  # type: ignore[import-untyped]
 
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
 _CACHE_DIR = store.get_cache_dir("nonebot_plugin_bili_dynamic")
+_DEFAULT_THEME_COLOR = "#d3edfa"
+_DEFAULT_FOOTER_ALIGN = "left"
+_DYNAMIC_ORNAMENT_MODE = "FanCard"
+_LIVE_ORNAMENT_MODE = "None"
+_GRADIENT_HUE_STEP = 30
+_GRADIENT_LOCK_SB = True
+_GRADIENT_SATURATION = 0.25
+_GRADIENT_BRIGHTNESS = 1.0
 
 _CONTENT_TYPE_MAP: dict[str, str] = {
     "DYNAMIC_TYPE_AV": "视频",
@@ -154,7 +160,7 @@ def _build_help_card() -> HelpCard:
                     tokens=[
                         _help_token("/bili", "prefix"),
                         _help_token("取消订阅", "command"),
-                        _help_token("uid", "required"),
+                        _help_token("uid|名称", "required"),
                     ],
                     description=_help_description(
                         "取消当前群对指定 UP 主的订阅", "取消订阅", "删除", "unsub"
@@ -181,7 +187,7 @@ def _build_help_card() -> HelpCard:
                         _help_token("/bili", "prefix"),
                         _help_token("过滤", "command"),
                         _help_token("查看", "command"),
-                        _help_token("uid", "required"),
+                        _help_token("uid|名称", "required"),
                     ],
                     description=_help_description(
                         "查看某个订阅在本群的过滤配置",
@@ -195,7 +201,7 @@ def _build_help_card() -> HelpCard:
                         _help_token("/bili", "prefix"),
                         _help_token("过滤", "command"),
                         _help_token("模式", "command"),
-                        _help_token("uid", "required"),
+                        _help_token("uid|名称", "required"),
                         _help_token("黑名单|白名单", "action"),
                     ],
                     description=_help_description(
@@ -210,7 +216,7 @@ def _build_help_card() -> HelpCard:
                         _help_token("/bili", "prefix"),
                         _help_token("过滤", "command"),
                         _help_token("类型", "command"),
-                        _help_token("uid", "required"),
+                        _help_token("uid|名称", "required"),
                         _help_token("添加|删除", "action"),
                         _help_token("动态类型", "required"),
                     ],
@@ -226,7 +232,7 @@ def _build_help_card() -> HelpCard:
                         _help_token("/bili", "prefix"),
                         _help_token("过滤", "command"),
                         _help_token("关键字", "command"),
-                        _help_token("uid", "required"),
+                        _help_token("uid|名称", "required"),
                         _help_token("添加|删除", "action"),
                         _help_token("关键字", "required"),
                     ],
@@ -242,7 +248,7 @@ def _build_help_card() -> HelpCard:
                     tokens=[
                         _help_token("/bili", "prefix"),
                         _help_token("全体提醒", "command"),
-                        _help_token("uid", "required"),
+                        _help_token("uid|名称", "required"),
                         _help_token("添加|删除", "action"),
                         _help_token("动态类型", "required"),
                     ],
@@ -263,24 +269,13 @@ def _build_help_card() -> HelpCard:
                     tokens=[
                         _help_token("/bili", "prefix"),
                         _help_token("最新动态", "command"),
-                        _help_token("uid", "required"),
+                        _help_token("uid|名称", "required"),
                         _help_token("[count]", "optional"),
                     ],
                     description=_help_description(
                         "主动查看某位 UP 主最近动态，默认 1 条，最多 5 条",
                         "最新动态",
                         "new",
-                    ),
-                    permission="任意会话",
-                ),
-                HelpCommand(
-                    tokens=[
-                        _help_token("/bili", "prefix"),
-                        _help_token("搜索", "command"),
-                        _help_token("keyword", "required"),
-                    ],
-                    description=_help_description(
-                        "搜索 B 站用户并返回 UID 候选", "搜索", "search"
                     ),
                     permission="任意会话",
                 ),
@@ -306,32 +301,21 @@ async def _build_live_card(
     cover_path = await _download_optional_image(cover_url)
     url = f"https://live.bilibili.com/{room_id}"
     started_at = target.live_start_ts or int(datetime.now().timestamp())
-    ornament_mode = _normalize_ornament_mode(plugin_config.bili_render.card_ornament)
     theme_spec = _resolve_theme_spec(target)
-    accent_color = _pick_theme_accent_color(theme_spec)
     return LiveCard(
         author=author,
-        top_label="直播" if plugin_config.bili_render.badge.left else "",
-        top_right_text=str(room_id) if plugin_config.bili_render.badge.right else "",
-        ornament_mode=ornament_mode,
+        top_label="直播",
+        top_right_text="",
+        ornament_mode=_LIVE_ORNAMENT_MODE,
         background_gradient=_build_background_gradient(theme_spec),
-        qr_code_uri=build_qr_code_uri(url, accent_color)
-        if ornament_mode == "QrCode"
-        else "",
+        qr_code_uri="",
         title=title,
         started_at=started_at,
         cover_path=cover_path,
         area_name=area_name,
         url=url,
-        footer_text=_render_footer(
-            plugin_config.bili_render.live_footer,
-            name=target.name,
-            uid=target.uid,
-            id=room_id,
-            time=started_at,
-            type_="直播",
-        ),
-        footer_align=_normalize_footer_align(plugin_config.bili_render.footer_align),
+        footer_text="",
+        footer_align=_DEFAULT_FOOTER_ALIGN,
     )
 
 
@@ -379,16 +363,8 @@ async def _build_card(
     content_type = _CONTENT_TYPE_MAP.get(dtype, "动态")
     timestamp = _to_optional_int(author_module.get("pub_ts"))
     links = _build_links(item, dtype, major)
-    did = str(item.get("id_str") or "")
-    dynamic_url = f"https://t.bilibili.com/{did}" if did else ""
-    qr_url = dynamic_url or (links[0].url if links else "")
-    ornament_mode = _normalize_ornament_mode(plugin_config.bili_render.card_ornament)
     top_label = "转发动态" if dtype == "DYNAMIC_TYPE_FORWARD" else "动态"
-    if not plugin_config.bili_render.badge.left:
-        top_label = ""
-    top_right_text = did if plugin_config.bili_render.badge.right else ""
     theme_spec = _resolve_theme_spec(target)
-    accent_color = _pick_theme_accent_color(theme_spec)
 
     blocks: list[CardBlock] = []
     exclusive_placeholder = _is_exclusive_placeholder(author_module, major)
@@ -439,24 +415,15 @@ async def _build_card(
         content_type=content_type,
         top_label=top_label,
         top_icon="forward" if dtype == "DYNAMIC_TYPE_FORWARD" else "bilibili",
-        top_right_text=top_right_text,
-        ornament_mode=ornament_mode,
+        top_right_text="",
+        ornament_mode=_DYNAMIC_ORNAMENT_MODE,
         background_gradient=_build_background_gradient(theme_spec),
-        qr_code_uri=build_qr_code_uri(qr_url, accent_color)
-        if ornament_mode == "QrCode"
-        else "",
+        qr_code_uri="",
         timestamp=timestamp,
         links=links,
         blocks=blocks,
-        footer_text=_render_footer(
-            plugin_config.bili_render.dynamic_footer,
-            name=author.name if author else "",
-            uid=_to_int(author_module.get("mid"), 0),
-            id=did,
-            time=timestamp,
-            type_=content_type,
-        ),
-        footer_align=_normalize_footer_align(plugin_config.bili_render.footer_align),
+        footer_text="",
+        footer_align=_DEFAULT_FOOTER_ALIGN,
     )
 
 
@@ -856,7 +823,7 @@ async def _parse_rich_nodes(payload: Mapping[str, Any]) -> list[CardRichNode]:
             emoji_indexes.append(index)
 
     emoji_paths = await download_images(emoji_urls, _CACHE_DIR) if emoji_urls else []
-    emoji_map = dict(zip(emoji_indexes, emoji_paths))
+    emoji_map = dict(zip(emoji_indexes, emoji_paths, strict=False))
 
     result: list[CardRichNode] = []
     for index, raw_node in enumerate(nodes_payload):
@@ -1160,49 +1127,10 @@ def _normalize_color(value: Any) -> str:
     return ""
 
 
-def _normalize_ornament_mode(value: Any) -> str:
-    mode = str(value or "").strip()
-    if mode in {"FanCard", "QrCode", "None"}:
-        return mode
-    return "FanCard"
-
-
-def _normalize_footer_align(value: Any) -> str:
-    align = str(value or "").strip().lower()
-    if align in {"left", "center", "right"}:
-        return align
-    return "left"
-
-
-def _render_footer(
-    template: str,
-    *,
-    name: str,
-    uid: int,
-    id: int | str,
-    time: int | None,
-    type_: str,
-) -> str:
-    if not template:
-        return ""
-    return (
-        template.replace("{name}", name)
-        .replace("{uid}", str(uid))
-        .replace("{id}", str(id))
-        .replace("{time}", _format_timestamp(time))
-        .replace("{type}", type_)
-    )
-
-
 def _resolve_theme_spec(target: TargetState | None) -> str:
     if target is not None and target.theme_color.strip():
         return target.theme_color
-    return plugin_config.bili_render.default_color
-
-
-def _pick_theme_accent_color(theme_spec: str) -> str:
-    colors = _resolve_theme_colors(theme_spec)
-    return colors[0] if colors else "#00a1d6"
+    return _DEFAULT_THEME_COLOR
 
 
 def _build_background_gradient(theme_spec: str) -> str:
@@ -1229,7 +1157,7 @@ def _resolve_theme_colors(theme_spec: str) -> list[str]:
     ]
     colors = [color for color in raw_colors if color]
     if not colors:
-        normalized_default = _normalize_color(plugin_config.bili_render.default_color)
+        normalized_default = _normalize_color(_DEFAULT_THEME_COLOR)
         colors = [normalized_default] if normalized_default else ["#d3edfa"]
     return [_apply_color_generator(color) for color in colors]
 
@@ -1242,16 +1170,14 @@ def _apply_color_generator(color: str) -> str:
     green = int(normalized[3:5], 16) / 255.0
     blue = int(normalized[5:7], 16) / 255.0
     hue, saturation, value = rgb_to_hsv(red, green, blue)
-    generator = plugin_config.bili_render.color_generator
-    if generator.lock_sb:
-        saturation = generator.saturation
-        value = generator.brightness
+    if _GRADIENT_LOCK_SB:
+        saturation = _GRADIENT_SATURATION
+        value = _GRADIENT_BRIGHTNESS
     rgb = hsv_to_rgb(hue, saturation, value)
-    return "#{:02x}{:02x}{:02x}".format(
-        int(round(rgb[0] * 255)),
-        int(round(rgb[1] * 255)),
-        int(round(rgb[2] * 255)),
-    )
+    red = round(rgb[0] * 255)
+    green = round(rgb[1] * 255)
+    blue = round(rgb[2] * 255)
+    return f"#{red:02x}{green:02x}{blue:02x}"
 
 
 def _generate_single_color_gradient(color: str) -> list[str]:
@@ -1262,31 +1188,19 @@ def _generate_single_color_gradient(color: str) -> list[str]:
     green = int(normalized[3:5], 16) / 255.0
     blue = int(normalized[5:7], 16) / 255.0
     hue, saturation, value = rgb_to_hsv(red, green, blue)
-    generator = plugin_config.bili_render.color_generator
-    if generator.lock_sb:
-        saturation = generator.saturation
-        value = generator.brightness
-    step = (generator.hue_step % 360) / 360.0
+    if _GRADIENT_LOCK_SB:
+        saturation = _GRADIENT_SATURATION
+        value = _GRADIENT_BRIGHTNESS
+    step = (_GRADIENT_HUE_STEP % 360) / 360.0
     colors: list[str] = []
     for multiplier in (1, 0, -1):
         shifted_hue = (hue + multiplier * step) % 1.0
         rgb = hsv_to_rgb(shifted_hue, saturation, value)
-        colors.append(
-            "#{:02x}{:02x}{:02x}".format(
-                int(round(rgb[0] * 255)),
-                int(round(rgb[1] * 255)),
-                int(round(rgb[2] * 255)),
-            )
-        )
+        red = round(rgb[0] * 255)
+        green = round(rgb[1] * 255)
+        blue = round(rgb[2] * 255)
+        colors.append(f"#{red:02x}{green:02x}{blue:02x}")
     return colors
-
-
-def _pick_qr_color(author: CardAuthor | None, default: str) -> str:
-    """优先使用昵称主题色，缺失时回退到固定色。"""
-    if author is None:
-        return default
-    color = _normalize_color(author.vip_nickname_color)
-    return color or default
 
 
 def _to_optional_int(value: Any) -> int | None:

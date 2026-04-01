@@ -7,7 +7,6 @@ from typing import Literal
 
 from arclet.alconna import Alconna, Args, Subcommand
 from bilibili_api import login_v2
-from bilibili_api import search as bili_search
 from bilibili_api import user as bili_user
 from nonebot import logger
 from nonebot.adapters import Bot, Event
@@ -24,17 +23,24 @@ from .core.data_models import (
     coerce_int,
     coerce_optional_int,
 )
-from .credential import get_credential
+from .credential import (
+    get_credential,
+    is_login_invalid_error,
+    notify_login_invalid_once,
+    reset_login_invalid_notify_state,
+)
 from .group_runtime import cleanup_stale_groups, scan_stale_group_ids
 from .infra.data_manager import data_manager
 from .login import cancel_qr_login, poll_qr_login, start_qr_login
 from .profile import extract_profile_from_user_info, format_profile_summary
-from .render import render_dynamic_card, render_help_card
-from .scheduler import format_dynamic_message
+from .render import render_help_card
+from .scheduler import build_dynamic_push_message
+from .user_resolver import UserMatchCandidate, UserResolveResult, resolve_group_target
 
 _LOGIN_POLL_INTERVAL_SECONDS = 3.0
 _LOGIN_TIMEOUT_SECONDS = 180.0
 _MAX_QUERY_DYNAMIC_COUNT = 5
+_LOGIN_INVALID_FINISH_MESSAGE = "登录已失效，请执行 bili login 重新登录"
 
 bili_cmd = on_alconna(
     Alconna(
@@ -47,7 +53,7 @@ bili_cmd = on_alconna(
         ),
         Subcommand(
             "unsub",
-            Args["uid", int],
+            Args["uid", str],
             alias=["取消订阅", "删除"],
             help_text="取消当前群订阅",
         ),
@@ -65,7 +71,7 @@ bili_cmd = on_alconna(
         Subcommand("login", alias=["登录"], help_text="发起二维码登录"),
         Subcommand(
             "new",
-            Args["uid", int]["count?", int],
+            Args["uid", str]["count?", int],
             alias=["最新动态"],
             help_text="主动查看某位 UP 的最新动态",
         ),
@@ -74,25 +80,23 @@ bili_cmd = on_alconna(
             "filter",
             Subcommand(
                 "show",
-                Args["uid", int],
+                Args["uid", str],
                 alias=["查看"],
                 help_text="查看某个订阅的过滤配置",
             ),
             Subcommand(
                 "mode",
-                Args["uid", int]["mode", str],
+                Args["uid", str]["mode", str],
                 alias=["模式"],
                 help_text="设置过滤模式",
             ),
             Subcommand(
-                "type",
-                Args["uid", int]["action", str]["dynamic_type", str],
+                "type", Args["uid", str]["action", str]["dynamic_type", str],
                 alias=["类型"],
                 help_text="增删动态类型过滤项",
             ),
             Subcommand(
-                "keyword",
-                Args["uid", int]["action", str]["keyword", str],
+                "keyword", Args["uid", str]["action", str]["keyword", str],
                 alias=["关键字", "关键词"],
                 help_text="增删关键字黑名单",
             ),
@@ -100,14 +104,8 @@ bili_cmd = on_alconna(
             help_text="管理订阅过滤器",
         ),
         Subcommand(
-            "search",
-            Args["keyword", str],
-            alias=["搜索"],
-            help_text="搜索B站用户",
-        ),
-        Subcommand(
             "atall",
-            Args["uid", int]["action", str]["dynamic_type", str],
+            Args["uid", str]["action", str]["dynamic_type", str],
             alias=["全体提醒", "提醒全体"],
             help_text="管理 @全体成员 的动态类型",
         ),
@@ -192,6 +190,7 @@ async def _fetch_target_state(uid: int) -> TargetState:
     credential = get_credential()
     user = bili_user.User(uid=uid, credential=credential)
     info = await user.get_user_info()
+    reset_login_invalid_notify_state()
     profile = extract_profile_from_user_info(info)
 
     live_room_id: int | None = None
@@ -200,18 +199,24 @@ async def _fetch_target_state(uid: int) -> TargetState:
         room_info = live_info.get("live_room", {})
         if room_info:
             live_room_id = coerce_optional_int(room_info.get("roomid"))
-    except Exception:
+        reset_login_invalid_notify_state()
+    except Exception as exc:
+        if is_login_invalid_error(exc):
+            raise
         logger.exception("获取直播间信息失败")
 
     last_dynamic_ts = 0
     try:
         dynamics = await user.get_dynamics_new(offset="")
+        reset_login_invalid_notify_state()
         items = dynamics.get("items", []) if dynamics else []
         if items:
             last_dynamic_ts = coerce_int(
                 items[0].get("modules", {}).get("module_author", {}).get("pub_ts", 0)
             )
-    except Exception:
+    except Exception as exc:
+        if is_login_invalid_error(exc):
+            raise
         logger.exception("初始化动态时间戳失败")
 
     return profile.to_target_state(
@@ -223,7 +228,7 @@ async def _fetch_target_state(uid: int) -> TargetState:
 
 
 async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMessage]:
-    """主动获取某位 UP 主的最新动态（渲染为图片）。
+    """主动获取某位 UP 主的最新动态（原插件默认图文样式）。
 
     Args:
         uid: UP 主 UID。
@@ -236,6 +241,7 @@ async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMe
     credential = get_credential()
     user = bili_user.User(uid=uid, credential=credential)
     result = await user.get_dynamics_new(offset="")
+    reset_login_invalid_notify_state()
     if not result:
         return []
 
@@ -246,13 +252,10 @@ async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMe
     target = data_manager.get_target(uid)
     messages: list[UniMessage] = []
     for item in items[:normalized_count]:
-        try:
-            image_bytes = await render_dynamic_card(item, target)
-            messages.append(UniMessage(Image(raw=image_bytes)))
-        except Exception:
-            logger.debug("动态渲染失败，回退到文本", exc_info=True)
-            text = format_dynamic_message(item, str(uid))
-            messages.append(UniMessage(text))
+        built = await build_dynamic_push_message(item, target, str(uid))
+        messages.append(
+            built if isinstance(built, UniMessage) else UniMessage(built)
+        )
     return messages
 
 
@@ -395,6 +398,34 @@ def _format_filter_config(group_id: str, uid: int) -> str:
     return "\n".join(lines)
 
 
+def _format_resolve_candidates(
+    query: str,
+    candidates: list[UserMatchCandidate],
+) -> str:
+    """格式化模糊匹配候选列表。"""
+    lines = [f"“{query}”存在多个匹配项，请改用 UID："]
+    for candidate in candidates:
+        lines.append(
+            f"- {candidate.name} (UID: {candidate.uid}, 匹配度: {candidate.score:.1f})"
+        )
+    return "\n".join(lines)
+
+
+async def _resolve_uid_input_or_finish(
+    raw_uid: str,
+    *,
+    group_id: str | None,
+) -> int:
+    """解析 UID 输入；非数字时仅在当前群订阅中做模糊匹配。"""
+    result: UserResolveResult = resolve_group_target(raw_uid, group_id)
+    if result.uid is not None:
+        return result.uid
+    if result.candidates:
+        await bili_cmd.finish(_format_resolve_candidates(raw_uid, result.candidates))
+    await bili_cmd.finish(result.error or "无法解析输入的用户，请改用 UID")
+    raise RuntimeError("unreachable")
+
+
 def _bind_current_group_target(session: Session, event: Event, bot: Bot) -> str | None:
     """绑定当前群的推送目标。
 
@@ -435,17 +466,27 @@ async def handle_login(bot: Bot, event: Event) -> None:
     message, credential = await _wait_for_qr_login_result(operator_id)
     if credential is not None:
         data_manager.save_credential_data(credential)
+        reset_login_invalid_notify_state()
     await bili_cmd.finish(message)
 
 
 @bili_cmd.assign("new")
 async def handle_new_dynamic(
-    uid: Query[int] = Query("new.uid", 0),
+    uid: Query[str] = Query("new.uid", ""),
     count: Query[int] = Query("new.count", 1),
+    session: Session = UniSession(),
 ) -> None:
+    resolved_uid = await _resolve_uid_input_or_finish(
+        uid.result,
+        group_id=_resolve_group_id(session),
+    )
     try:
-        messages = await _fetch_latest_dynamic_messages(uid.result, count.result)
-    except Exception:
+        messages = await _fetch_latest_dynamic_messages(resolved_uid, count.result)
+    except Exception as exc:
+        if is_login_invalid_error(exc):
+            await notify_login_invalid_once()
+            logger.warning("主动获取最新动态时发现 B 站登录已失效")
+            await bili_cmd.finish(_LOGIN_INVALID_FINISH_MESSAGE)
         logger.exception("主动获取最新动态失败")
         await bili_cmd.finish("获取动态失败，请检查 UID 或登录状态")
 
@@ -520,7 +561,11 @@ async def handle_sub(
     try:
         target = await _fetch_target_state(uid.result)
         added = data_manager.add_group_subscription(group_id, target)
-    except Exception:
+    except Exception as exc:
+        if is_login_invalid_error(exc):
+            await notify_login_invalid_once()
+            logger.warning("群订阅时发现 B 站登录已失效")
+            await bili_cmd.finish(_LOGIN_INVALID_FINISH_MESSAGE)
         logger.exception("群订阅失败")
         await bili_cmd.finish("订阅失败，请检查 UID 或登录状态")
 
@@ -533,7 +578,7 @@ async def handle_sub(
 async def handle_unsub(
     bot: Bot,
     event: Event,
-    uid: Query[int] = Query("unsub.uid", 0),
+    uid: Query[str] = Query("unsub.uid", ""),
     session: Session = UniSession(),
 ) -> None:
     group_id = _bind_current_group_target(session, event, bot)
@@ -541,10 +586,11 @@ async def handle_unsub(
         await bili_cmd.finish("订阅命令仅支持群聊中使用")
     if not _is_group_manager(session, event):
         await bili_cmd.finish("只有群管理员、群主或超管可以管理订阅")
+    resolved_uid = await _resolve_uid_input_or_finish(uid.result, group_id=group_id)
 
-    if data_manager.remove_group_subscription(group_id, uid.result):
-        await bili_cmd.finish(f"已取消订阅 {uid.result}")
-    await bili_cmd.finish(f"本群未订阅 {uid.result}")
+    if data_manager.remove_group_subscription(group_id, resolved_uid):
+        await bili_cmd.finish(f"已取消订阅 {resolved_uid}")
+    await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
 
 
 @bili_cmd.assign("filter.show")
@@ -552,12 +598,13 @@ async def handle_filter_show(
     bot: Bot,
     event: Event,
     session: Session = UniSession(),
-    uid: Query[int] = Query("filter.show.uid", 0),
+    uid: Query[str] = Query("filter.show.uid", ""),
 ) -> None:
     group_id = _bind_current_group_target(session, event, bot)
     if group_id is None:
         await bili_cmd.finish("过滤命令仅支持群聊中使用")
-    await bili_cmd.finish(_format_filter_config(group_id, uid.result))
+    resolved_uid = await _resolve_uid_input_or_finish(uid.result, group_id=group_id)
+    await bili_cmd.finish(_format_filter_config(group_id, resolved_uid))
 
 
 @bili_cmd.assign("filter.mode")
@@ -565,7 +612,7 @@ async def handle_filter_mode(
     bot: Bot,
     event: Event,
     session: Session = UniSession(),
-    uid: Query[int] = Query("filter.mode.uid", 0),
+    uid: Query[str] = Query("filter.mode.uid", ""),
     mode: Query[str] = Query("filter.mode.mode", ""),
 ) -> None:
     group_id = _bind_current_group_target(session, event, bot)
@@ -573,12 +620,15 @@ async def handle_filter_mode(
         await bili_cmd.finish("过滤命令仅支持群聊中使用")
     if not _is_group_manager(session, event):
         await bili_cmd.finish("只有群管理员、群主或超管可以管理过滤器")
+    resolved_uid = await _resolve_uid_input_or_finish(uid.result, group_id=group_id)
     parsed_mode = _parse_filter_mode(mode.result)
     if parsed_mode is None:
         await bili_cmd.finish("模式仅支持 黑名单/白名单")
-    if not data_manager.set_filter_mode(group_id, uid.result, parsed_mode):
-        await bili_cmd.finish(f"本群未订阅 {uid.result}")
-    await bili_cmd.finish(f"已将 {uid.result} 的过滤模式设置为 {parsed_mode.value}")
+    if not data_manager.set_filter_mode(group_id, resolved_uid, parsed_mode):
+        await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+    await bili_cmd.finish(
+        f"已将 {resolved_uid} 的过滤模式设置为 {parsed_mode.value}"
+    )
 
 
 @bili_cmd.assign("filter.type")
@@ -586,7 +636,7 @@ async def handle_filter_type(
     bot: Bot,
     event: Event,
     session: Session = UniSession(),
-    uid: Query[int] = Query("filter.type.uid", 0),
+    uid: Query[str] = Query("filter.type.uid", ""),
     action: Query[str] = Query("filter.type.action", ""),
     dynamic_type: Query[str] = Query("filter.type.dynamic_type", ""),
 ) -> None:
@@ -595,6 +645,7 @@ async def handle_filter_type(
         await bili_cmd.finish("过滤命令仅支持群聊中使用")
     if not _is_group_manager(session, event):
         await bili_cmd.finish("只有群管理员、群主或超管可以管理过滤器")
+    resolved_uid = await _resolve_uid_input_or_finish(uid.result, group_id=group_id)
     parsed_action = _parse_filter_action(action.result)
     if parsed_action is None:
         await bili_cmd.finish("操作仅支持 add/remove")
@@ -602,12 +653,14 @@ async def handle_filter_type(
     if parsed_type is None:
         await bili_cmd.finish("类型仅支持 动态/转发动态/视频/专栏/音乐/直播")
     if parsed_action == "add":
-        if not data_manager.add_filter_type(group_id, uid.result, parsed_type):
-            await bili_cmd.finish(f"本群未订阅 {uid.result}")
-        await bili_cmd.finish(f"已为 {uid.result} 添加类型过滤: {parsed_type.value}")
-    if not data_manager.remove_filter_type(group_id, uid.result, parsed_type):
-        await bili_cmd.finish(f"本群未订阅 {uid.result}")
-    await bili_cmd.finish(f"已为 {uid.result} 移除类型过滤: {parsed_type.value}")
+        if not data_manager.add_filter_type(group_id, resolved_uid, parsed_type):
+            await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+        await bili_cmd.finish(
+            f"已为 {resolved_uid} 添加类型过滤: {parsed_type.value}"
+        )
+    if not data_manager.remove_filter_type(group_id, resolved_uid, parsed_type):
+        await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+    await bili_cmd.finish(f"已为 {resolved_uid} 移除类型过滤: {parsed_type.value}")
 
 
 @bili_cmd.assign("filter.keyword")
@@ -615,7 +668,7 @@ async def handle_filter_keyword(
     bot: Bot,
     event: Event,
     session: Session = UniSession(),
-    uid: Query[int] = Query("filter.keyword.uid", 0),
+    uid: Query[str] = Query("filter.keyword.uid", ""),
     action: Query[str] = Query("filter.keyword.action", ""),
     keyword: Query[str] = Query("filter.keyword.keyword", ""),
 ) -> None:
@@ -624,47 +677,19 @@ async def handle_filter_keyword(
         await bili_cmd.finish("过滤命令仅支持群聊中使用")
     if not _is_group_manager(session, event):
         await bili_cmd.finish("只有群管理员、群主或超管可以管理过滤器")
+    resolved_uid = await _resolve_uid_input_or_finish(uid.result, group_id=group_id)
     parsed_action = _parse_filter_action(action.result)
     if parsed_action is None:
         await bili_cmd.finish("操作仅支持 add/remove")
     if parsed_action == "add":
-        if not data_manager.add_keyword(group_id, uid.result, keyword.result):
-            await bili_cmd.finish(f"本群未订阅 {uid.result}")
-        await bili_cmd.finish(f"已为 {uid.result} 添加关键字黑名单: {keyword.result}")
-    if not data_manager.remove_keyword(group_id, uid.result, keyword.result):
-        await bili_cmd.finish(f"本群未订阅 {uid.result}")
-    await bili_cmd.finish(f"已为 {uid.result} 移除关键字黑名单: {keyword.result}")
-
-
-@bili_cmd.assign("search")
-async def handle_search(
-    keyword: Query[str] = Query("search.keyword", ""),
-) -> None:
-    try:
-        result = await bili_search.search_by_type(
-            keyword.result,
-            search_type=bili_search.SearchObjectType.USER,
+        if not data_manager.add_keyword(group_id, resolved_uid, keyword.result):
+            await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+        await bili_cmd.finish(
+            f"已为 {resolved_uid} 添加关键字黑名单: {keyword.result}"
         )
-    except Exception:
-        logger.exception("搜索用户失败")
-        await bili_cmd.finish("搜索失败，请稍后再试")
-
-    items = result.get("result", []) if result else []
-    if not items:
-        await bili_cmd.finish("未找到相关用户")
-
-    lines = [f'搜索 "{keyword.result}" 的结果：']
-    for item in items[:5]:
-        uid = item.get("mid", "")
-        # 去除搜索高亮标签
-        uname = (
-            str(item.get("uname", ""))
-            .replace('<em class="keyword">', "")
-            .replace("</em>", "")
-        )
-        fans = item.get("fans", 0)
-        lines.append(f"  {uname} (UID: {uid}) - 粉丝: {fans}")
-    await bili_cmd.finish("\n".join(lines))
+    if not data_manager.remove_keyword(group_id, resolved_uid, keyword.result):
+        await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+    await bili_cmd.finish(f"已为 {resolved_uid} 移除关键字黑名单: {keyword.result}")
 
 
 @bili_cmd.assign("atall")
@@ -672,7 +697,7 @@ async def handle_atall(
     bot: Bot,
     event: Event,
     session: Session = UniSession(),
-    uid: Query[int] = Query("atall.uid", 0),
+    uid: Query[str] = Query("atall.uid", ""),
     action: Query[str] = Query("atall.action", ""),
     dynamic_type: Query[str] = Query("atall.dynamic_type", ""),
 ) -> None:
@@ -681,6 +706,7 @@ async def handle_atall(
         await bili_cmd.finish("该命令仅支持群聊使用")
     if not _is_group_manager(session, event):
         await bili_cmd.finish("只有群管理员、群主或超管可以管理 @全体")
+    resolved_uid = await _resolve_uid_input_or_finish(uid.result, group_id=group_id)
     parsed_action = _parse_filter_action(action.result)
     if parsed_action is None:
         await bili_cmd.finish("操作仅支持 add/remove")
@@ -688,9 +714,9 @@ async def handle_atall(
     if parsed_type is None:
         await bili_cmd.finish("类型仅支持 动态/转发动态/视频/专栏/音乐/直播")
     if parsed_action == "add":
-        if not data_manager.add_at_all_type(group_id, uid.result, parsed_type):
-            await bili_cmd.finish(f"本群未订阅 {uid.result}")
-        await bili_cmd.finish(f"已为 {uid.result} 开启 @全体: {parsed_type.value}")
-    if not data_manager.remove_at_all_type(group_id, uid.result, parsed_type):
-        await bili_cmd.finish(f"本群未订阅 {uid.result}")
-    await bili_cmd.finish(f"已为 {uid.result} 关闭 @全体: {parsed_type.value}")
+        if not data_manager.add_at_all_type(group_id, resolved_uid, parsed_type):
+            await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+        await bili_cmd.finish(f"已为 {resolved_uid} 开启 @全体: {parsed_type.value}")
+    if not data_manager.remove_at_all_type(group_id, resolved_uid, parsed_type):
+        await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+    await bili_cmd.finish(f"已为 {resolved_uid} 关闭 @全体: {parsed_type.value}")

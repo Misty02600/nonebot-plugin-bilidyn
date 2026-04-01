@@ -22,7 +22,12 @@ from .core.data_models import (
     TargetState,
     coerce_int,
 )
-from .credential import get_credential
+from .credential import (
+    get_credential,
+    is_login_invalid_error,
+    notify_login_invalid_once,
+    reset_login_invalid_notify_state,
+)
 from .group_runtime import (
     get_accessible_group_ids_by_self_id,
     should_warn_stale_group,
@@ -170,6 +175,19 @@ def format_dynamic_message(item: dict, target_name: str) -> str:
     return "\n".join(parts)
 
 
+def _format_dynamic_push_msg(item: dict, target_name: str) -> str:
+    """格式化原插件默认风格的动态推送文本。"""
+    dtype = item.get("type", "DYNAMIC_TYPE_UNKNOWN")
+    type_text = _DYNAMIC_TYPE_TEXT.get(dtype, "动态")
+    author = item.get("modules", {}).get("module_author", {})
+    name = author.get("name", target_name) or target_name
+    did = item.get("id_str", "")
+    parts = [f"{name}@{type_text}"]
+    if did:
+        parts.append(f"https://t.bilibili.com/{did}")
+    return "\n".join(parts)
+
+
 def _format_live_msg(
     target: TargetState,
     title: str,
@@ -186,19 +204,61 @@ def _format_live_msg(
     return "\n".join(parts)
 
 
-def _format_live_close_msg(target_name: str) -> str:
-    """格式化直播结束消息"""
-    return f"【{target_name}】的直播结束了"
+def _format_live_push_msg(target_name: str, room_id: int) -> str:
+    """格式化原插件默认风格的直播开播文本。"""
+    return f"{target_name}@直播\nhttps://live.bilibili.com/{room_id}"
+
+
+def _format_live_close_msg(target_name: str, duration: str = "") -> str:
+    """格式化原插件默认风格的直播结束消息。"""
+    message = f"{target_name} 直播结束啦!"
+    if duration:
+        message += f"\n直播时长: {duration}"
+    return message
+
+
+async def build_dynamic_push_message(
+    item: dict,
+    target: TargetState | None,
+    fallback_name: str = "",
+) -> str | UniMessage:
+    """构建原插件默认风格的动态推送消息。"""
+    target_name = (
+        item.get("modules", {}).get("module_author", {}).get("name", "")
+        or (target.name if target is not None else "")
+        or fallback_name
+    )
+    try:
+        image_bytes = await render_dynamic_card(item, target)
+        return UniMessage(Image(raw=image_bytes)) + "\n" + _format_dynamic_push_msg(
+            item, target_name
+        )
+    except Exception:
+        logger.debug("动态图片渲染失败，回退到文本", exc_info=True)
+        return format_dynamic_message(item, target_name)
+
+
+async def build_live_push_message(
+    target: TargetState,
+    title: str,
+    room_id: int,
+    cover: str = "",
+    area_name: str = "",
+) -> str | UniMessage:
+    """构建原插件默认风格的直播开播消息。"""
+    try:
+        image_bytes = await render_live_card(target, title, room_id, cover, area_name)
+        return UniMessage(Image(raw=image_bytes)) + "\n" + _format_live_push_msg(
+            target.name, room_id
+        )
+    except Exception:
+        logger.debug("直播图片渲染失败，回退到文本", exc_info=True)
+        return _format_live_msg(target, title, room_id)
 
 
 async def _render_or_format(item: dict, target: TargetState) -> str | UniMessage:
     """尝试渲染动态图片，失败时回退到纯文本。"""
-    try:
-        image_bytes = await render_dynamic_card(item, target)
-        return UniMessage(Image(raw=image_bytes))
-    except Exception:
-        logger.debug("动态图片渲染失败，回退到文本", exc_info=True)
-        return format_dynamic_message(item, target.name)
+    return await build_dynamic_push_message(item, target)
 
 
 async def _send_to_groups(
@@ -256,11 +316,25 @@ async def check_dynamics() -> None:
             last_dynamic_ts = coerce_int(target.last_dynamic_ts)
             u = bili_user.User(uid=target.uid, credential=credential)
             result = await u.get_dynamics_new(offset="")
+            reset_login_invalid_notify_state()
             if not result:
                 continue
 
             items: list[dict] = result.get("items", [])
             if not items:
+                continue
+
+            latest_seen_ts = max(
+                coerce_int(
+                    item.get("modules", {}).get("module_author", {}).get("pub_ts", 0)
+                )
+                for item in items
+            )
+            if last_dynamic_ts <= 0:
+                data_manager.update_target(target.uid, last_dynamic_ts=latest_seen_ts)
+                logger.info(
+                    f"已为 {target.name}({target.uid}) 建立动态基线，跳过历史动态补发"
+                )
                 continue
 
             new_items = []
@@ -320,7 +394,14 @@ async def check_dynamics() -> None:
                             ),
                         )
 
-        except Exception:
+        except Exception as exc:
+            if is_login_invalid_error(exc):
+                await notify_login_invalid_once()
+                logger.warning(
+                    f"检测 {target.name}({target.uid}) 动态时发现 B 站登录已失效，"
+                    "本轮动态检测提前结束"
+                )
+                return
             logger.exception(f"检测 {target.name}({target.uid}) 动态失败")
 
         # 每个用户间隔一下，避免请求过快
@@ -352,6 +433,7 @@ async def check_lives() -> None:
                 credential=credential,
             )
             info = await room.get_room_info()
+            reset_login_invalid_notify_state()
             if not info:
                 continue
 
@@ -372,20 +454,13 @@ async def check_lives() -> None:
                 )
                 group_ids = data_manager.get_group_ids_by_target(target.uid)
 
-                # 渲染直播通知图片
-                rendered_msg: str | UniMessage
-                try:
-                    image_bytes = await render_live_card(
-                        target, title, target.live_room_id, cover, area_name
-                    )
-                    rendered_msg = UniMessage(Image(raw=image_bytes))
-                except Exception:
-                    logger.debug("直播图片渲染失败，回退到文本", exc_info=True)
-                    rendered_msg = _format_live_msg(
-                        target,
-                        title,
-                        target.live_room_id,
-                    )
+                rendered_msg = await build_live_push_message(
+                    target,
+                    title,
+                    target.live_room_id,
+                    cover,
+                    area_name,
+                )
 
                 for group_id in group_ids:
                     subscription = data_manager.get_group_subscription(
@@ -409,23 +484,28 @@ async def check_lives() -> None:
                     seconds = max(0, int(time.time()) - target.live_start_ts)
                     hours, remainder = divmod(seconds, 3600)
                     minutes, _ = divmod(remainder, 60)
-                    duration = f"，直播时长 {hours}小时{minutes}分钟"
+                    duration = f"{hours}小时{minutes}分钟"
                 data_manager.update_target(
                     target.uid,
                     is_living=False,
                     live_start_ts=None,
                 )
                 group_ids = data_manager.get_group_ids_by_target(target.uid)
-                msg = _format_live_close_msg(target.name)
-                if duration:
-                    msg = f"{msg}{duration}"
+                msg = _format_live_close_msg(target.name, duration)
                 await _send_to_groups(
                     group_ids,
                     msg,
                     accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
                 )
 
-        except Exception:
+        except Exception as exc:
+            if is_login_invalid_error(exc):
+                await notify_login_invalid_once()
+                logger.warning(
+                    f"检测 {target.name}({target.uid}) 直播状态时发现 B 站登录已失效，"
+                    "本轮直播检测提前结束"
+                )
+                return
             logger.exception(f"检测 {target.name}({target.uid}) 直播状态失败")
 
         await asyncio.sleep(1)
