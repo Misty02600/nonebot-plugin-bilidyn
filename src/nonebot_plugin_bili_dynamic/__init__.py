@@ -11,7 +11,7 @@ require("nonebot_plugin_uninfo")
 from . import command as command
 from .config import Config
 from .credential import ensure_credential_valid
-from .scheduler import setup_scheduler
+from .scheduler import refresh_dynamic_baselines_on_startup, setup_scheduler
 
 __all__ = ("__plugin_meta__", "command")
 
@@ -41,6 +41,7 @@ driver = get_driver()
 
 @driver.on_startup
 async def _startup():
-    await ensure_credential_valid()
+    credential = await ensure_credential_valid()
+    await refresh_dynamic_baselines_on_startup(credential)
     setup_scheduler()
     logger.info("B站动态订阅插件已启动")

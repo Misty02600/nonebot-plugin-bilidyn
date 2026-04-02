@@ -217,6 +217,14 @@ def _format_live_close_msg(target_name: str, duration: str = "") -> str:
     return message
 
 
+def _extract_latest_dynamic_ts(items: list[dict]) -> int:
+    """提取一批动态里的最新发布时间戳。"""
+    return max(
+        coerce_int(item.get("modules", {}).get("module_author", {}).get("pub_ts", 0))
+        for item in items
+    )
+
+
 async def build_dynamic_push_message(
     item: dict,
     target: TargetState | None,
@@ -298,6 +306,43 @@ async def _send_to_groups(
 # ============ 动态检测任务 ============
 
 
+async def refresh_dynamic_baselines_on_startup(credential=None) -> None:
+    """启动时刷新动态基线，避免补发停机期间的历史动态。"""
+    targets = data_manager.get_all_targets()
+    if not targets:
+        return
+
+    for target in targets:
+        try:
+            current_ts = coerce_int(target.last_dynamic_ts)
+            u = bili_user.User(uid=target.uid, credential=credential)
+            result = await u.get_dynamics_new(offset="")
+            reset_login_invalid_notify_state()
+            if not result:
+                continue
+
+            items: list[dict] = result.get("items", [])
+            if not items:
+                continue
+
+            latest_seen_ts = _extract_latest_dynamic_ts(items)
+            if latest_seen_ts <= current_ts:
+                continue
+
+            data_manager.update_target(target.uid, last_dynamic_ts=latest_seen_ts)
+            logger.info(
+                f"启动时已刷新 {target.name}({target.uid}) 的动态基线，"
+                "跳过停机期间历史动态补发"
+            )
+        except Exception as exc:
+            if is_login_invalid_error(exc):
+                logger.warning("启动刷新动态基线时发现 B 站登录已失效，跳过本轮基线刷新")
+                return
+            logger.exception(f"启动刷新 {target.name}({target.uid}) 动态基线失败")
+
+        await asyncio.sleep(1)
+
+
 async def check_dynamics() -> None:
     """检测所有订阅用户的新动态"""
     credential = get_credential()
@@ -324,12 +369,7 @@ async def check_dynamics() -> None:
             if not items:
                 continue
 
-            latest_seen_ts = max(
-                coerce_int(
-                    item.get("modules", {}).get("module_author", {}).get("pub_ts", 0)
-                )
-                for item in items
-            )
+            latest_seen_ts = _extract_latest_dynamic_ts(items)
             if last_dynamic_ts <= 0:
                 data_manager.update_target(target.uid, last_dynamic_ts=latest_seen_ts)
                 logger.info(
@@ -349,12 +389,7 @@ async def check_dynamics() -> None:
                 continue
 
             # 更新最新动态时间戳
-            latest_ts = max(
-                coerce_int(
-                    item.get("modules", {}).get("module_author", {}).get("pub_ts", 0)
-                )
-                for item in new_items
-            )
+            latest_ts = _extract_latest_dynamic_ts(new_items)
             data_manager.update_target(target.uid, last_dynamic_ts=latest_ts)
 
             # 更新 UP 主名称

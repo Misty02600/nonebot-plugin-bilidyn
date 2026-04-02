@@ -679,6 +679,87 @@ async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
+    monkeypatch,
+):
+    """测试启动时会刷新动态基线，从而跳过停机期间的历史动态。"""
+    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
+    from nonebot_plugin_bili_dynamic.scheduler import (
+        refresh_dynamic_baselines_on_startup,
+    )
+
+    target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
+    update_calls: list[tuple[int, int]] = []
+
+    class FakeUser:
+        def __init__(self, uid: int, credential):
+            assert uid == 1
+            assert credential == "credential"
+
+        async def get_dynamics_new(self, offset: str = ""):
+            assert offset == ""
+            return {
+                "items": [
+                    {
+                        "type": "DYNAMIC_TYPE_WORD",
+                        "id_str": "222",
+                        "modules": {
+                            "module_author": {
+                                "mid": 1,
+                                "name": "测试UP",
+                                "pub_ts": 5,
+                            },
+                            "module_dynamic": {
+                                "desc": {"text": "第二条动态"},
+                            },
+                        },
+                    },
+                    {
+                        "type": "DYNAMIC_TYPE_WORD",
+                        "id_str": "111",
+                        "modules": {
+                            "module_author": {
+                                "mid": 1,
+                                "name": "测试UP",
+                                "pub_ts": 3,
+                            },
+                            "module_dynamic": {
+                                "desc": {"text": "第一条动态"},
+                            },
+                        },
+                    },
+                ]
+            }
+
+    async def fake_sleep(*_args, **_kwargs):
+        return None
+
+    def fake_update_target(uid: int, **kwargs):
+        update_calls.append((uid, kwargs["last_dynamic_ts"]))
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.scheduler.data_manager.get_all_targets",
+        lambda: [target],
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.scheduler.data_manager.update_target",
+        fake_update_target,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.scheduler.bili_user.User",
+        FakeUser,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.scheduler.asyncio.sleep",
+        fake_sleep,
+    )
+
+    await refresh_dynamic_baselines_on_startup("credential")
+
+    assert update_calls == [(1, 5)]
+
+
+@pytest.mark.asyncio
 async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeypatch):
     """测试缺少动态基线时只建立时间戳，不补发历史动态。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState

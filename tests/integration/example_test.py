@@ -1,11 +1,11 @@
 """集成测试。"""
 
 import pytest
-from nonebug import App
 from nonebot.adapters.onebot.v11 import Adapter as OneBotV11Adapter
 from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
 from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message, PrivateMessageEvent
 from nonebot.adapters.onebot.v11.event import Sender
+from nonebug import App
 
 _msg_ids = iter(range(1_000_000))
 
@@ -51,24 +51,32 @@ def _create_group_event(message: str, group_id: int = 10001) -> GroupMessageEven
 
 @pytest.mark.asyncio
 async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
-    """测试插件启动时会先校验凭据，再注册调度任务。"""
+    """测试插件启动时会先校验凭据、刷新动态基线，再注册调度任务。"""
     import nonebot_plugin_bili_dynamic as plugin
 
     calls: list[str] = []
 
     async def fake_ensure_credential_valid():
         calls.append("credential")
-        return None
+        return "credential"
+
+    async def fake_refresh_dynamic_baselines_on_startup(credential):
+        calls.append(f"baseline:{credential}")
 
     def fake_setup_scheduler() -> None:
         calls.append("scheduler")
 
     monkeypatch.setattr(plugin, "ensure_credential_valid", fake_ensure_credential_valid)
+    monkeypatch.setattr(
+        plugin,
+        "refresh_dynamic_baselines_on_startup",
+        fake_refresh_dynamic_baselines_on_startup,
+    )
     monkeypatch.setattr(plugin, "setup_scheduler", fake_setup_scheduler)
 
     await plugin._startup()
 
-    assert calls == ["credential", "scheduler"]
+    assert calls == ["credential", "baseline:credential", "scheduler"]
 
 
 @pytest.mark.asyncio
