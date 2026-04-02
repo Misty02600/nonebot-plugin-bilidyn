@@ -461,4 +461,8 @@ def test_build_help_card_lists_current_features():
     assert "登录" not in all_tokens
     assert "清理" not in all_tokens
     assert "状态" not in all_tokens
-    assert any("可用写法：订阅 / 添加 / sub" in command.description for section in card.sections for command in section.commands)
+    assert any(
+        "可用写法：订阅 / 添加 / add / sub" in command.description
+        for section in card.sections
+        for command in section.commands
+    )

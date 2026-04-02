@@ -152,7 +152,7 @@ def _build_help_card() -> HelpCard:
                         _help_token("uid", "required"),
                     ],
                     description=_help_description(
-                        "为当前群订阅指定 UP 主", "订阅", "添加", "sub"
+                        "为当前群订阅指定 UP 主", "订阅", "添加", "add", "sub"
                     ),
                     permission="群管理 / 群主 / 超管",
                 ),
@@ -163,7 +163,11 @@ def _build_help_card() -> HelpCard:
                         _help_token("uid|名称", "required"),
                     ],
                     description=_help_description(
-                        "取消当前群对指定 UP 主的订阅", "取消订阅", "删除", "unsub"
+                        "取消当前群对指定 UP 主的订阅",
+                        "取消订阅",
+                        "删除",
+                        "del",
+                        "unsub",
                     ),
                     permission="群管理 / 群主 / 超管",
                 ),
@@ -256,6 +260,8 @@ def _build_help_card() -> HelpCard:
                         "控制哪些动态会 @全体成员",
                         "全体提醒",
                         "提醒全体",
+                        "aa",
+                        "at全体",
                         "atall",
                     ),
                     permission="群管理 / 群主 / 超管",

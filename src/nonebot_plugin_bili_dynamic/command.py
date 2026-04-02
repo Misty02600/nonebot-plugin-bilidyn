@@ -48,13 +48,13 @@ bili_cmd = on_alconna(
         Subcommand(
             "sub",
             Args["uid", int],
-            alias=["订阅", "添加"],
+            alias=["add", "订阅", "添加"],
             help_text="订阅当前群的 UP 主",
         ),
         Subcommand(
             "unsub",
             Args["uid", str],
-            alias=["取消订阅", "删除"],
+            alias=["del", "取消订阅", "删除"],
             help_text="取消当前群订阅",
         ),
         Subcommand(
@@ -75,7 +75,7 @@ bili_cmd = on_alconna(
             alias=["最新动态"],
             help_text="主动查看某位 UP 的最新动态",
         ),
-        Subcommand("help", alias=["帮助"], help_text="查看帮助图"),
+        Subcommand("help", alias=["h", "menu", "帮助"], help_text="查看帮助图"),
         Subcommand(
             "filter",
             Subcommand(
@@ -106,7 +106,7 @@ bili_cmd = on_alconna(
         Subcommand(
             "atall",
             Args["uid", str]["action", str]["dynamic_type", str],
-            alias=["全体提醒", "提醒全体"],
+            alias=["aa", "at全体", "全体提醒", "提醒全体"],
             help_text="管理 @全体成员 的动态类型",
         ),
     ),

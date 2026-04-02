@@ -34,17 +34,20 @@ async def test_help_message_falls_back_to_text(monkeypatch):
     assert "help" in message
 
 
-def test_bili_command_supports_chinese_aliases():
-    """测试子指令支持中文别名写法。"""
+def test_bili_command_supports_legacy_aliases():
+    """测试子指令兼容旧插件常用别名写法。"""
     from nonebot_plugin_bili_dynamic.command import bili_cmd
 
     command = bili_cmd.command()
 
     sub_result = command.parse("bili 订阅 123")
-    add_result = command.parse("bili 添加 456")
-    unsub_result = command.parse("bili 取消订阅 789")
+    add_result = command.parse("bili add 456")
+    unsub_result = command.parse("bili del 789")
     new_result = command.parse("bili 最新动态 测试UP 2")
     filter_result = command.parse("bili 过滤 查看 321")
+    help_result = command.parse("bili h")
+    menu_result = command.parse("bili menu")
+    atall_result = command.parse("bili aa 321 add 直播")
 
     assert sub_result.matched is True
     assert sub_result.query("sub.uid") == 123
@@ -57,6 +60,12 @@ def test_bili_command_supports_chinese_aliases():
     assert new_result.query("new.count") == 2
     assert filter_result.matched is True
     assert filter_result.query("filter.show.uid") == "321"
+    assert help_result.matched is True
+    assert menu_result.matched is True
+    assert atall_result.matched is True
+    assert atall_result.query("atall.uid") == "321"
+    assert atall_result.query("atall.action") == "add"
+    assert atall_result.query("atall.dynamic_type") == "直播"
 
 
 def test_resolve_group_target_matches_current_group_only(monkeypatch, tmp_path):
