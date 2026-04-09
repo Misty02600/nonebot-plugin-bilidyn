@@ -1,7 +1,7 @@
 [project]
 name = "nonebot-plugin-bili-dynamic"
 version = "0.1.0"
-description = "NoneBot2 B站动态订阅推送插件，支持动态/直播/番剧订阅"
+description = "NoneBot2 B站动态订阅推送插件"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Misty02600", email = "Misty02600@gmail.com" }]
