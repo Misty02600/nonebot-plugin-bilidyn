@@ -433,36 +433,18 @@ async def test_build_card_uses_theme_color_for_gradient(monkeypatch, tmp_path):
     assert card.background_gradient.startswith("linear-gradient(")
     assert "#d3edfa" not in card.background_gradient
     assert card.qr_code_uri == ""
-
-
-def test_build_help_card_lists_current_features():
-    from nonebot_plugin_bili_dynamic.render import _build_help_card
-
-    card = _build_help_card()
-
-    section_titles = [section.title for section in card.sections]
-    all_tokens = [
-        token.text
-        for section in card.sections
-        for command in section.commands
-        for token in command.tokens
-    ]
-
-    assert card.title == ""
-    assert card.subtitle == ""
-    assert card.feature_tags == []
-    assert card.legend_items == []
-    assert "订阅" in section_titles
-    assert "过滤与提醒" in section_titles
-    assert "登录与状态" not in section_titles
-    assert "订阅" in all_tokens
-    assert "[group_id]" not in all_tokens
-    assert "login-status" not in all_tokens
-    assert "登录" not in all_tokens
-    assert "清理" not in all_tokens
-    assert "状态" not in all_tokens
-    assert any(
-        "可用写法：订阅 / 添加 / add / sub" in command.description
-        for section in card.sections
-        for command in section.commands
+def test_dynamic_template_keeps_username_descenders_visible():
+    template_path = (
+        Path("src")
+        / "nonebot_plugin_bili_dynamic"
+        / "render"
+        / "templates"
+        / "dynamic_card.html.jinja"
     )
+    template = template_path.read_text(encoding="utf-8")
+
+    assert ".username {" in template
+    assert "padding-bottom: 0.08em;" in template
+    assert ".card:not(.repost) .username {" in template
+    assert "line-height: 1.14;" in template
+    assert "padding-bottom: 0.12em;" in template

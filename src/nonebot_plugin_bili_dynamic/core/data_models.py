@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from enum import Enum, StrEnum
+from enum import Enum
 
 import msgspec
 from bilibili_api import Credential
@@ -49,44 +49,10 @@ def coerce_bool(value: object) -> bool:
     return bool(value)
 
 
-class DynamicFilterType(StrEnum):
-    """动态类型过滤枚举。"""
-
-    DYNAMIC = "动态"
-    FORWARD = "转发动态"
-    VIDEO = "视频"
-    ARTICLE = "专栏"
-    MUSIC = "音乐"
-    LIVE = "直播"
-
-
-class FilterMode(StrEnum):
-    """过滤模式枚举。"""
-
-    WHITE_LIST = "白名单"
-    BLACK_LIST = "黑名单"
-
-
-class TypeFilter(msgspec.Struct, omit_defaults=True):
-    """类型过滤配置。"""
-
-    mode: FilterMode = FilterMode.BLACK_LIST
-    types: set[DynamicFilterType] = msgspec.field(default_factory=set)
-
-
-class DynamicFilter(msgspec.Struct, omit_defaults=True):
-    """单个订阅的过滤配置。"""
-
-    type_filter: TypeFilter = msgspec.field(default_factory=TypeFilter)
-    keyword_blacklist: set[str] = msgspec.field(default_factory=set)
-
-
 class GroupSubscription(msgspec.Struct, omit_defaults=True):
     """群内单个 UP 主的订阅配置。"""
 
     uid: int
-    dynamic_filter: DynamicFilter = msgspec.field(default_factory=DynamicFilter)
-    at_all_types: set[DynamicFilterType] = msgspec.field(default_factory=set)
 
 
 class GroupConfig(msgspec.Struct, omit_defaults=True):

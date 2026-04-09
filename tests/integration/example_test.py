@@ -82,13 +82,7 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
 @pytest.mark.asyncio
 async def test_bili_help_command_with_nonebug(app: App):
     """测试 bili 空参数时返回帮助文本。"""
-    from nonebot_plugin_bili_dynamic import command
-
-    async def fake_render_help_card() -> bytes:
-        raise RuntimeError("render unavailable in test")
-
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(command, "render_help_card", fake_render_help_card)
+    from nonebot_plugin_bili_dynamic import USAGE_TEXT, command
 
     async with app.test_matcher(command.bili_cmd) as ctx:
         adapter = ctx.create_adapter(base=OneBotV11Adapter)
@@ -96,7 +90,5 @@ async def test_bili_help_command_with_nonebug(app: App):
         event = _create_private_event("bili")
 
         ctx.receive_event(bot, event)
-        ctx.should_call_send(event, command.bili_cmd.command().get_help())
+        ctx.should_call_send(event, USAGE_TEXT)
         ctx.should_finished(command.bili_cmd)
-
-    monkeypatch.undo()

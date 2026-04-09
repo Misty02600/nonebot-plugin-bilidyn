@@ -16,9 +16,6 @@ from nonebot_plugin_apscheduler import scheduler
 
 from .config import plugin_config
 from .core.data_models import (
-    DynamicFilterType,
-    FilterMode,
-    GroupSubscription,
     TargetState,
     coerce_int,
 )
@@ -41,19 +38,6 @@ from .profile import (
 )
 from .render import render_dynamic_card, render_live_card
 
-# ============ 动态类型映射 ============
-
-_DYNAMIC_TYPE_MAP: dict[str, DynamicFilterType] = {
-    "DYNAMIC_TYPE_WORD": DynamicFilterType.DYNAMIC,
-    "DYNAMIC_TYPE_DRAW": DynamicFilterType.DYNAMIC,
-    "DYNAMIC_TYPE_FORWARD": DynamicFilterType.FORWARD,
-    "DYNAMIC_TYPE_AV": DynamicFilterType.VIDEO,
-    "DYNAMIC_TYPE_ARTICLE": DynamicFilterType.ARTICLE,
-    "DYNAMIC_TYPE_MUSIC": DynamicFilterType.MUSIC,
-    "DYNAMIC_TYPE_LIVE": DynamicFilterType.LIVE,
-    "DYNAMIC_TYPE_LIVE_RCMD": DynamicFilterType.LIVE,
-}
-
 _DYNAMIC_TYPE_TEXT: dict[str, str] = {
     "DYNAMIC_TYPE_WORD": "动态",
     "DYNAMIC_TYPE_DRAW": "动态",
@@ -69,42 +53,6 @@ _DYNAMIC_TYPE_TEXT: dict[str, str] = {
     "DYNAMIC_TYPE_UGC_SEASON": "合集",
     "DYNAMIC_TYPE_NONE": "已删除",
 }
-
-
-def _should_push(dynamic_type: str, text: str, subscription: GroupSubscription) -> bool:
-    """检查是否应该推送此类型的动态。"""
-    filter_type = _DYNAMIC_TYPE_MAP.get(dynamic_type)
-    if not filter_type:
-        return True  # 未知类型默认推送
-
-    type_filter = subscription.dynamic_filter.type_filter
-    if type_filter.mode == FilterMode.BLACK_LIST and filter_type in type_filter.types:
-        return False
-    if (
-        type_filter.mode == FilterMode.WHITE_LIST
-        and filter_type not in type_filter.types
-    ):
-        return False
-
-    for keyword in subscription.dynamic_filter.keyword_blacklist:
-        if keyword and keyword in text:
-            return False
-    return True
-
-
-def _extract_dynamic_text(item: dict) -> str:
-    """提取用于关键字过滤的文本。"""
-    modules = item.get("modules", {})
-    dynamic_module = modules.get("module_dynamic", {})
-    desc = dynamic_module.get("desc", {}) or {}
-    text_parts = [desc.get("text", "")]
-    major = dynamic_module.get("major", {}) or {}
-    major_type = major.get("type", "")
-    if major_type == "MAJOR_TYPE_ARCHIVE":
-        text_parts.append(major.get("archive", {}).get("title", ""))
-    if major_type == "MAJOR_TYPE_ARTICLE":
-        text_parts.append(major.get("article", {}).get("title", ""))
-    return "\n".join(part for part in text_parts if part)
 
 
 def format_dynamic_message(item: dict, target_name: str) -> str:
@@ -273,16 +221,11 @@ async def _send_to_groups(
     group_ids: list[str],
     message: str | UniMessage,
     *,
-    at_all: bool = False,
     accessible_group_ids_by_self_id: dict[str, set[str]] | None = None,
 ) -> None:
     """向多个群发送消息。"""
     push_interval = plugin_config.bili_push.push_interval
     msg = message if isinstance(message, UniMessage) else UniMessage(message)
-    if at_all:
-        from nonebot_plugin_alconna.uniseg import AtAll as MsgAtAll
-
-        msg = UniMessage(MsgAtAll()) + "\n" + msg
     sendable_group_ids, stale_group_ids = await split_sendable_and_stale_group_ids(
         group_ids,
         accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
@@ -401,33 +344,12 @@ async def check_dynamics() -> None:
 
             group_ids = data_manager.get_group_ids_by_target(target.uid)
             for item in reversed(new_items):
-                dtype = item.get("type", "")
-                dynamic_text = _extract_dynamic_text(item)
-                filter_type = _DYNAMIC_TYPE_MAP.get(dtype)
-
-                # 渲染图片（仅一次，共享给各群）
-                rendered_msg: str | UniMessage | None = None
-                for group_id in group_ids:
-                    subscription = data_manager.get_group_subscription(
-                        group_id, target.uid
-                    )
-                    if subscription is None:
-                        continue
-                    if _should_push(dtype, dynamic_text, subscription):
-                        if rendered_msg is None:
-                            rendered_msg = await _render_or_format(item, target)
-                        should_at_all = (
-                            filter_type is not None
-                            and filter_type in subscription.at_all_types
-                        )
-                        await _send_to_groups(
-                            [group_id],
-                            rendered_msg,
-                            at_all=should_at_all,
-                            accessible_group_ids_by_self_id=(
-                                accessible_group_ids_by_self_id
-                            ),
-                        )
+                rendered_msg = await _render_or_format(item, target)
+                await _send_to_groups(
+                    group_ids,
+                    rendered_msg,
+                    accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
+                )
 
         except Exception as exc:
             if is_login_invalid_error(exc):
@@ -496,23 +418,11 @@ async def check_lives() -> None:
                     cover,
                     area_name,
                 )
-
-                for group_id in group_ids:
-                    subscription = data_manager.get_group_subscription(
-                        group_id, target.uid
-                    )
-                    should_at_all = (
-                        subscription is not None
-                        and DynamicFilterType.LIVE in subscription.at_all_types
-                    )
-                    await _send_to_groups(
-                        [group_id],
-                        rendered_msg,
-                        at_all=should_at_all,
-                        accessible_group_ids_by_self_id=(
-                            accessible_group_ids_by_self_id
-                        ),
-                    )
+                await _send_to_groups(
+                    group_ids,
+                    rendered_msg,
+                    accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
+                )
             elif not is_living and was_living:
                 duration = ""
                 if target.live_start_ts:

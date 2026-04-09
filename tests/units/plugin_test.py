@@ -15,42 +15,32 @@ async def test_plugin_metadata(app: App):
 
 
 @pytest.mark.asyncio
-async def test_help_message_falls_back_to_text(monkeypatch):
-    """测试帮助图渲染失败时会回退到文本帮助。"""
+async def test_help_message_returns_text():
+    """测试帮助命令直接返回文本帮助。"""
+    from nonebot_plugin_bili_dynamic import USAGE_TEXT
     from nonebot_plugin_bili_dynamic.command import _help_message
-
-    async def fake_render_help_card() -> bytes:
-        raise RuntimeError("render failed")
-
-    monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.render_help_card",
-        fake_render_help_card,
-    )
 
     message = await _help_message()
 
     assert isinstance(message, str)
-    assert "sub" in message
-    assert "help" in message
+    assert message == USAGE_TEXT
 
 
-def test_bili_command_supports_legacy_aliases():
-    """测试子指令兼容旧插件常用别名写法。"""
+def test_bili_command_supports_remaining_aliases():
+    """测试保留的命令别名可用，help 不再保留别名。"""
     from nonebot_plugin_bili_dynamic.command import bili_cmd
 
     command = bili_cmd.command()
 
-    sub_result = command.parse("bili 订阅 123")
     add_result = command.parse("bili add 456")
     unsub_result = command.parse("bili del 789")
-    new_result = command.parse("bili 最新动态 测试UP 2")
-    filter_result = command.parse("bili 过滤 查看 321")
-    help_result = command.parse("bili h")
+    new_result = command.parse("bili new 测试UP 2")
+    help_result = command.parse("bili help")
+    h_result = command.parse("bili h")
     menu_result = command.parse("bili menu")
+    filter_result = command.parse("bili filter show 321")
     atall_result = command.parse("bili aa 321 add 直播")
 
-    assert sub_result.matched is True
-    assert sub_result.query("sub.uid") == 123
     assert add_result.matched is True
     assert add_result.query("sub.uid") == 456
     assert unsub_result.matched is True
@@ -58,14 +48,11 @@ def test_bili_command_supports_legacy_aliases():
     assert new_result.matched is True
     assert new_result.query("new.uid") == "测试UP"
     assert new_result.query("new.count") == 2
-    assert filter_result.matched is True
-    assert filter_result.query("filter.show.uid") == "321"
     assert help_result.matched is True
-    assert menu_result.matched is True
-    assert atall_result.matched is True
-    assert atall_result.query("atall.uid") == "321"
-    assert atall_result.query("atall.action") == "add"
-    assert atall_result.query("atall.dynamic_type") == "直播"
+    assert h_result.matched is False
+    assert menu_result.matched is False
+    assert filter_result.matched is False
+    assert atall_result.matched is False
 
 
 def test_resolve_group_target_matches_current_group_only(monkeypatch, tmp_path):
@@ -301,11 +288,7 @@ async def test_data_manager_operations(tmp_path):
     """测试 DataManager 的群订阅增删。"""
     from nonebot_plugin_alconna.uniseg import Target
 
-    from nonebot_plugin_bili_dynamic.core.data_models import (
-        DynamicFilterType,
-        FilterMode,
-        TargetState,
-    )
+    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
@@ -326,18 +309,9 @@ async def test_data_manager_operations(tmp_path):
     assert push_target is not None
     assert push_target.id == "10001"
 
-    assert manager.set_filter_mode("10001", 12345, FilterMode.WHITE_LIST)
-    assert manager.add_filter_type("10001", 12345, DynamicFilterType.VIDEO)
-    assert manager.add_keyword("10001", 12345, "测试")
-
     saved_sub = manager.get_group_subscription("10001", 12345)
     assert saved_sub is not None
-    assert saved_sub.dynamic_filter.type_filter.mode is FilterMode.WHITE_LIST
-    assert DynamicFilterType.VIDEO in saved_sub.dynamic_filter.type_filter.types
-    assert "测试" in saved_sub.dynamic_filter.keyword_blacklist
-
-    assert manager.remove_filter_type("10001", 12345, DynamicFilterType.VIDEO)
-    assert manager.remove_keyword("10001", 12345, "测试")
+    assert saved_sub.uid == 12345
 
     assert manager.remove_group_subscription("10001", 12345)
     assert not manager.remove_group_subscription("10001", 12345)
@@ -578,17 +552,10 @@ def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tm
 @pytest.mark.asyncio
 async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
     """测试动态轮询每轮只预取一次群列表。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import FilterMode, TargetState
+    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
     from nonebot_plugin_bili_dynamic.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
-    subscription = SimpleNamespace(
-        dynamic_filter=SimpleNamespace(
-            type_filter=SimpleNamespace(mode=FilterMode.BLACK_LIST, types=set()),
-            keyword_blacklist=[],
-        ),
-        at_all_types=set(),
-    )
     fetch_calls = 0
     send_calls: list[tuple[list[str], dict[str, set[str]] | None]] = []
 
@@ -658,10 +625,6 @@ async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
         lambda uid: ["10001", "10002"] if uid == 1 else [],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.get_group_subscription",
-        lambda _group_id, _uid: subscription,
-    )
-    monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.scheduler._render_or_format",
         fake_render_or_format,
     )
@@ -681,10 +644,7 @@ async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
     await check_dynamics()
 
     assert fetch_calls == 1
-    assert send_calls == [
-        (["10001"], {"30001": {"10001", "10002"}}),
-        (["10002"], {"30001": {"10001", "10002"}}),
-    ]
+    assert send_calls == [(["10001", "10002"], {"30001": {"10001", "10002"}})]
 
 
 @pytest.mark.asyncio
