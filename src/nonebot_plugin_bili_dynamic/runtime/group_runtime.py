@@ -9,7 +9,7 @@ from typing import Any
 
 from nonebot import get_bots
 
-from .infra.data_manager import data_manager
+from ..infra.data_manager import data_manager
 
 _stale_warning_cache: dict[str, float] = {}
 _STALE_WARNING_TTL_SECONDS = 3600.0

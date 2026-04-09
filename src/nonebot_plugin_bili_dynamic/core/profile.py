@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .core.data_models import ProfileDetails, TargetState
+from .data_models import ProfileDetails, TargetState
 
 
 def extract_profile_from_user_info(info: Mapping[str, Any]) -> ProfileDetails:

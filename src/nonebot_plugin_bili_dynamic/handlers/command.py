@@ -1,42 +1,50 @@
-"""命令处理。"""
+"""命令定义与事件处理。"""
 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass, field
 
 from arclet.alconna import Alconna, Args, Subcommand
-from bilibili_api import login_v2
-from bilibili_api import user as bili_user
 from nonebot import logger
 from nonebot.adapters import Bot, Event
 from nonebot_plugin_alconna import Query, on_alconna
 from nonebot_plugin_alconna.uniseg import UniMessage, get_target
 from nonebot_plugin_uninfo import Session, UniSession
 
-from .config import SUPERUSERS
-from .core.data_models import (
+from ..config import SUPERUSERS
+from ..core.data_models import (
     CredentialData,
     TargetState,
     coerce_int,
     coerce_optional_int,
 )
-from .credential import (
+from ..core.profile import extract_profile_from_user_info, format_profile_summary
+from ..infra.auth import (
     get_credential,
     is_login_invalid_error,
     notify_login_invalid_once,
     reset_login_invalid_notify_state,
 )
-from .group_runtime import cleanup_stale_groups, scan_stale_group_ids
-from .infra.data_manager import data_manager
-from .login import cancel_qr_login, poll_qr_login, start_qr_login
-from .profile import extract_profile_from_user_info, format_profile_summary
-from .scheduler import build_dynamic_push_message
-from .user_resolver import UserMatchCandidate, UserResolveResult, resolve_group_target
+from ..infra.bili_client import (
+    QrCodeLoginEvents,
+    get_user_dynamics_new,
+    get_user_info,
+    get_user_live_info,
+)
+from ..infra.data_manager import data_manager
+from ..infra.qr_login import cancel_qr_login, poll_qr_login, start_qr_login
+from ..runtime.group_runtime import cleanup_stale_groups, scan_stale_group_ids
+from ..runtime.scheduler import build_dynamic_push_message
 
 _LOGIN_POLL_INTERVAL_SECONDS = 3.0
 _LOGIN_TIMEOUT_SECONDS = 180.0
 _MAX_QUERY_DYNAMIC_COUNT = 5
 _LOGIN_INVALID_FINISH_MESSAGE = "登录已失效，请执行 bili login 重新登录"
+_MAX_CANDIDATES = 5
+_SCORE_CUTOFF = 40.0
+_AUTO_SELECT_SCORE = 88.0
+_AUTO_SELECT_MARGIN = 8.0
 
 bili_cmd = on_alconna(
     Alconna(
@@ -96,7 +104,7 @@ def _resolve_group_id(session: Session) -> str | None:
 
 
 def _help_text() -> str:
-    from . import USAGE_TEXT
+    from .. import USAGE_TEXT
 
     return USAGE_TEXT
 
@@ -106,28 +114,97 @@ async def _help_message() -> str | UniMessage:
     return _help_text()
 
 
+@dataclass(slots=True)
+class UserMatchCandidate:
+    """模糊匹配候选。"""
+
+    uid: int
+    name: str
+    score: float
+
+
+@dataclass(slots=True)
+class UserResolveResult:
+    """用户输入解析结果。"""
+
+    uid: int | None = None
+    error: str | None = None
+    candidates: list[UserMatchCandidate] = field(default_factory=list)
+
+
+def resolve_group_target(query: str, group_id: str | None) -> UserResolveResult:
+    """将 UID / 名称解析为当前群内的订阅目标 UID。"""
+    from rapidfuzz import fuzz, process
+
+    normalized = query.strip()
+    if not normalized:
+        return UserResolveResult(error="请输入 UID 或当前群已订阅的名称")
+
+    try:
+        return UserResolveResult(uid=int(normalized))
+    except ValueError:
+        pass
+
+    if group_id is None:
+        return UserResolveResult(error="当前仅支持在群聊中按名称匹配，请改用 UID")
+
+    subscriptions = data_manager.list_group_subscriptions(group_id)
+    if not subscriptions:
+        return UserResolveResult(error="当前群没有可用于名称匹配的订阅，请改用 UID")
+
+    exact_matches = [
+        UserMatchCandidate(uid=target.uid, name=target.name, score=100.0)
+        for target, _ in subscriptions
+        if target.name == normalized
+    ]
+    if len(exact_matches) == 1:
+        return UserResolveResult(uid=exact_matches[0].uid)
+    if len(exact_matches) > 1:
+        return UserResolveResult(candidates=exact_matches)
+
+    choices = {target.uid: target.name for target, _ in subscriptions}
+    matches = process.extract(
+        normalized,
+        choices,
+        scorer=fuzz.WRatio,
+        processor=None,
+        limit=_MAX_CANDIDATES,
+        score_cutoff=_SCORE_CUTOFF,
+    )
+    if not matches:
+        return UserResolveResult(
+            error=f"当前群订阅中未找到与“{normalized}”接近的用户，请改用 UID"
+        )
+
+    candidates = [
+        UserMatchCandidate(uid=int(uid), name=str(name), score=float(score))
+        for name, score, uid in matches
+    ]
+    top = candidates[0]
+    runner_up = candidates[1] if len(candidates) > 1 else None
+    if top.score >= _AUTO_SELECT_SCORE and (
+        runner_up is None or top.score - runner_up.score >= _AUTO_SELECT_MARGIN
+    ):
+        return UserResolveResult(uid=top.uid)
+
+    return UserResolveResult(candidates=candidates)
+
+
 async def _wait_for_qr_login_result(
     operator_id: str,
 ) -> tuple[str, CredentialData | None]:
-    """等待二维码登录结束。
-
-    Args:
-        operator_id: 发起登录的操作者用户 ID。
-
-    Returns:
-        tuple[str, CredentialData | None]: 最终提示文本与登录成功后的凭据。
-    """
+    """等待二维码登录结束。"""
     try:
         async with asyncio.timeout(_LOGIN_TIMEOUT_SECONDS):
             while True:
                 state, credential = await poll_qr_login(operator_id)
                 if state is None:
                     return "登录失败 登录会话已结束", None
-                if state == login_v2.QrCodeLoginEvents.DONE:
+                if state == QrCodeLoginEvents.DONE:
                     if credential is None:
                         return "登录失败 未获取到凭据", None
                     return "登录成功!", credential
-                if state == login_v2.QrCodeLoginEvents.TIMEOUT:
+                if state == QrCodeLoginEvents.TIMEOUT:
                     return "登录失败 二维码已过期", None
                 await asyncio.sleep(_LOGIN_POLL_INTERVAL_SECONDS)
     except TimeoutError:
@@ -136,23 +213,15 @@ async def _wait_for_qr_login_result(
 
 
 async def _fetch_target_state(uid: int) -> TargetState:
-    """拉取并初始化订阅目标状态。
-
-    Args:
-        uid: UP 主 UID。
-
-    Returns:
-        TargetState: 初始化后的目标状态。
-    """
+    """拉取并初始化订阅目标状态。"""
     credential = get_credential()
-    user = bili_user.User(uid=uid, credential=credential)
-    info = await user.get_user_info()
+    info = await get_user_info(uid, credential)
     reset_login_invalid_notify_state()
     profile = extract_profile_from_user_info(info)
 
     live_room_id: int | None = None
     try:
-        live_info = await user.get_live_info()
+        live_info = await get_user_live_info(uid, credential)
         room_info = live_info.get("live_room", {})
         if room_info:
             live_room_id = coerce_optional_int(room_info.get("roomid"))
@@ -164,7 +233,7 @@ async def _fetch_target_state(uid: int) -> TargetState:
 
     last_dynamic_ts = 0
     try:
-        dynamics = await user.get_dynamics_new(offset="")
+        dynamics = await get_user_dynamics_new(uid, credential, offset="")
         reset_login_invalid_notify_state()
         items = dynamics.get("items", []) if dynamics else []
         if items:
@@ -185,19 +254,10 @@ async def _fetch_target_state(uid: int) -> TargetState:
 
 
 async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMessage]:
-    """主动获取某位 UP 主的最新动态（原插件默认图文样式）。
-
-    Args:
-        uid: UP 主 UID。
-        count: 需要返回的动态条数。
-
-    Returns:
-        list[UniMessage]: 已渲染的动态消息列表。
-    """
+    """主动获取某位 UP 主的最新动态（原插件默认图文样式）。"""
     normalized_count = max(1, min(count, _MAX_QUERY_DYNAMIC_COUNT))
     credential = get_credential()
-    user = bili_user.User(uid=uid, credential=credential)
-    result = await user.get_dynamics_new(offset="")
+    result = await get_user_dynamics_new(uid, credential, offset="")
     reset_login_invalid_notify_state()
     if not result:
         return []
@@ -217,14 +277,7 @@ async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMe
 
 
 def _format_group_subs(group_id: str) -> str:
-    """格式化群订阅列表。
-
-    Args:
-        group_id: 群号。
-
-    Returns:
-        str: 可直接发送的订阅列表文本。
-    """
+    """格式化群订阅列表。"""
     subs = data_manager.list_group_subscriptions(group_id)
     if not subs:
         return f"群 {group_id} 当前没有任何订阅"
@@ -294,16 +347,7 @@ async def _resolve_uid_input_or_finish(
 
 
 def _bind_current_group_target(session: Session, event: Event, bot: Bot) -> str | None:
-    """绑定当前群的推送目标。
-
-    Args:
-        session: UniInfo 会话对象。
-        event: 当前事件。
-        bot: 当前机器人。
-
-    Returns:
-        str | None: 绑定后的群号，若非群聊则返回 None。
-    """
+    """绑定当前群的推送目标。"""
     group_id = _resolve_group_id(session)
     if group_id is None:
         return None
@@ -328,7 +372,7 @@ async def handle_login(bot: Bot, event: Event) -> None:
     operator_id = event.get_user_id()
     image = await start_qr_login(operator_id)
     await (
-        UniMessage(Image(raw=image)) + "\n请使用BiliBili手机APP扫码登录 3分钟有效"
+        UniMessage.image(raw=image) + "\n请使用BiliBili手机APP扫码登录 3分钟有效"
     ).send(target=event, bot=bot)
     message, credential = await _wait_for_qr_login_result(operator_id)
     if credential is not None:

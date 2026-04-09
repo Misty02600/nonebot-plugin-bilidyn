@@ -5,13 +5,20 @@ from __future__ import annotations
 import asyncio
 
 from bilibili_api import Credential
-from bilibili_api import user as bili_user
 from bilibili_api.exceptions import ResponseCodeException
 from nonebot import get_bots, logger
 
-from .config import SUPERUSERS
-from .core.data_models import CredentialData
-from .infra.data_manager import data_manager
+from ..config import SUPERUSERS
+from ..core.data_models import CredentialData
+from .bili_client import (
+    build_credential,
+    check_credential_refresh,
+    check_credential_valid,
+    dump_credential_data,
+    get_self_info,
+    refresh_credential,
+)
+from .data_manager import data_manager
 
 _LOGIN_INVALID_NOTIFY_MESSAGE = "B站登录已失效，请超管执行 bili login 重新登录"
 _login_invalid_notified = False
@@ -117,7 +124,7 @@ def get_credential() -> Credential | None:
     credential_data, _ = load_credential_data()
     if credential_data is None:
         return None
-    return credential_data.to_credential()
+    return build_credential(credential_data)
 
 
 async def ensure_credential_valid() -> Credential | None:
@@ -131,10 +138,10 @@ async def ensure_credential_valid() -> Credential | None:
         logger.error("未找到可用的 B 站凭据，如未登录，请超管执行 bili login")
         return None
 
-    credential = credential_data.to_credential()
+    credential = build_credential(credential_data)
 
     try:
-        is_valid = await credential.check_valid()
+        is_valid = await check_credential_valid(credential)
     except Exception as exc:
         if is_login_invalid_error(exc):
             await notify_login_invalid_once()
@@ -145,9 +152,9 @@ async def ensure_credential_valid() -> Credential | None:
 
     if not is_valid:
         try:
-            if await credential.check_refresh():
-                await credential.refresh()
-                refreshed = CredentialData.from_credential(credential)
+            if await check_credential_refresh(credential):
+                await refresh_credential(credential)
+                refreshed = dump_credential_data(credential)
                 data_manager.save_credential_data(refreshed)
                 credential_data = refreshed
                 source = "refreshed"
@@ -167,7 +174,7 @@ async def ensure_credential_valid() -> Credential | None:
     reset_login_invalid_notify_state()
 
     try:
-        self_info = await bili_user.get_self_info(credential)
+        self_info = await get_self_info(credential)
         uid = self_info.get("mid")
         logger.info(f"B 站凭据可用，当前账号 UID: {uid}，来源: {source}")
     except Exception as exc:

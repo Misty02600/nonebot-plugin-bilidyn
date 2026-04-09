@@ -5,7 +5,6 @@ from __future__ import annotations
 from enum import Enum
 
 import msgspec
-from bilibili_api import Credential
 from nonebot_plugin_alconna.uniseg import Target
 
 
@@ -218,40 +217,6 @@ class CredentialData(msgspec.Struct, omit_defaults=True):
     buvid4: str = ""
     dedeuserid: str = ""
     ac_time_value: str = ""
-
-    def to_credential(self) -> Credential:
-        """转换为 bilibili_api.Credential。
-
-        Returns:
-            Credential: bilibili-api 使用的凭据对象。
-        """
-        return Credential(
-            sessdata=self.sessdata or None,
-            bili_jct=self.bili_jct or None,
-            buvid3=self.buvid3 or None,
-            buvid4=self.buvid4 or None,
-            dedeuserid=self.dedeuserid or None,
-            ac_time_value=self.ac_time_value or None,
-        )
-
-    @classmethod
-    def from_credential(cls, credential: Credential) -> "CredentialData":
-        """从 bilibili-api 凭据创建持久化对象。
-
-        Args:
-            credential: bilibili-api 的凭据对象。
-
-        Returns:
-            CredentialData: 可持久化的凭据数据。
-        """
-        return cls(
-            sessdata=credential.sessdata or "",
-            bili_jct=credential.bili_jct or "",
-            buvid3=credential.buvid3 or "",
-            buvid4=credential.buvid4 or "",
-            dedeuserid=credential.dedeuserid or "",
-            ac_time_value=credential.ac_time_value or "",
-        )
 
     def is_configured(self) -> bool:
         """判断是否已有可用登录信息。

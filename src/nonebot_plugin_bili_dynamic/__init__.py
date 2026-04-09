@@ -14,11 +14,10 @@ USAGE_TEXT = (
     "bili new <UID> [count] - 查看最新动态"
 )
 
-# 导入命令模块以注册命令处理器
-from . import command as command
 from .config import Config
-from .credential import ensure_credential_valid
-from .scheduler import refresh_dynamic_baselines_on_startup, setup_scheduler
+from .runtime.scheduler import refresh_dynamic_baselines_on_startup, setup_scheduler
+from .infra.auth import ensure_credential_valid
+from .handlers import command as command
 
 __all__ = ("__plugin_meta__", "USAGE_TEXT", "command")
 

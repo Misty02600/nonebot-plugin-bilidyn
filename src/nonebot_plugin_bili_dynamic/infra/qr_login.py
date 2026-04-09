@@ -4,16 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from bilibili_api import login_v2
-
-from .core.data_models import CredentialData
+from ..core.data_models import CredentialData
+from .bili_client import QrCodeLoginClient, QrCodeLoginEvents
 
 
 @dataclass(slots=True)
 class QrLoginSession:
     """二维码登录会话。"""
 
-    login: login_v2.QrCodeLogin
+    login: QrCodeLoginClient
 
 
 _sessions: dict[str, QrLoginSession] = {}
@@ -28,15 +27,15 @@ async def start_qr_login(user_id: str) -> bytes:
     Returns:
         bytes: 二维码图片二进制内容。
     """
-    qr_login = login_v2.QrCodeLogin()
+    qr_login = QrCodeLoginClient()
     await qr_login.generate_qrcode()
     _sessions[user_id] = QrLoginSession(login=qr_login)
-    return qr_login.get_qrcode_picture().content
+    return qr_login.get_qrcode_picture_bytes()
 
 
 async def poll_qr_login(
     user_id: str,
-) -> tuple[login_v2.QrCodeLoginEvents | None, CredentialData | None]:
+) -> tuple[QrCodeLoginEvents | None, CredentialData | None]:
     """轮询二维码登录状态。
 
     Args:
@@ -50,11 +49,11 @@ async def poll_qr_login(
         return None, None
 
     state = await session.login.check_state()
-    if state == login_v2.QrCodeLoginEvents.DONE:
-        credential = CredentialData.from_credential(session.login.get_credential())
+    if state == QrCodeLoginEvents.DONE:
+        credential = session.login.get_credential_data()
         _sessions.pop(user_id, None)
         return state, credential
-    if state == login_v2.QrCodeLoginEvents.TIMEOUT:
+    if state == QrCodeLoginEvents.TIMEOUT:
         _sessions.pop(user_id, None)
     return state, None
 

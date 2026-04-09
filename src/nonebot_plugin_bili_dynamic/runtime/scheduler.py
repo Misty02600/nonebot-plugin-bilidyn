@@ -6,20 +6,18 @@ import asyncio
 import time
 from datetime import datetime
 
-from bilibili_api import live as bili_live
-from bilibili_api import user as bili_user
 from nonebot import logger, require
 from nonebot_plugin_alconna.uniseg import Image, UniMessage
 
 require("nonebot_plugin_apscheduler")
 from nonebot_plugin_apscheduler import scheduler
 
-from .config import plugin_config
-from .core.data_models import (
+from ..config import plugin_config
+from ..core.data_models import (
     TargetState,
     coerce_int,
 )
-from .credential import (
+from ..infra.auth import (
     get_credential,
     is_login_invalid_error,
     notify_login_invalid_once,
@@ -30,13 +28,14 @@ from .group_runtime import (
     should_warn_stale_group,
     split_sendable_and_stale_group_ids,
 )
-from .infra.data_manager import data_manager
-from .profile import (
+from ..infra.bili_client import get_live_room_info, get_user_dynamics_new
+from ..infra.data_manager import data_manager
+from ..core.profile import (
     apply_profile_updates,
     extract_profile_from_author,
     format_profile_summary,
 )
-from .render import render_dynamic_card, render_live_card
+from ..render import render_dynamic_card, render_live_card
 
 _DYNAMIC_TYPE_TEXT: dict[str, str] = {
     "DYNAMIC_TYPE_WORD": "动态",
@@ -258,8 +257,7 @@ async def refresh_dynamic_baselines_on_startup(credential=None) -> None:
     for target in targets:
         try:
             current_ts = coerce_int(target.last_dynamic_ts)
-            u = bili_user.User(uid=target.uid, credential=credential)
-            result = await u.get_dynamics_new(offset="")
+            result = await get_user_dynamics_new(target.uid, credential, offset="")
             reset_login_invalid_notify_state()
             if not result:
                 continue
@@ -302,8 +300,7 @@ async def check_dynamics() -> None:
     for target in targets:
         try:
             last_dynamic_ts = coerce_int(target.last_dynamic_ts)
-            u = bili_user.User(uid=target.uid, credential=credential)
-            result = await u.get_dynamics_new(offset="")
+            result = await get_user_dynamics_new(target.uid, credential, offset="")
             reset_login_invalid_notify_state()
             if not result:
                 continue
@@ -385,11 +382,7 @@ async def check_lives() -> None:
         if not target.live_room_id:
             continue
         try:
-            room = bili_live.LiveRoom(
-                room_display_id=target.live_room_id,
-                credential=credential,
-            )
-            info = await room.get_room_info()
+            info = await get_live_room_info(target.live_room_id, credential)
             reset_login_invalid_notify_state()
             if not info:
                 continue

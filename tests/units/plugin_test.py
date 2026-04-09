@@ -18,7 +18,7 @@ async def test_plugin_metadata(app: App):
 async def test_help_message_returns_text():
     """测试帮助命令直接返回文本帮助。"""
     from nonebot_plugin_bili_dynamic import USAGE_TEXT
-    from nonebot_plugin_bili_dynamic.command import _help_message
+    from nonebot_plugin_bili_dynamic.handlers.command import _help_message
 
     message = await _help_message()
 
@@ -28,7 +28,7 @@ async def test_help_message_returns_text():
 
 def test_bili_command_supports_remaining_aliases():
     """测试保留的命令别名可用，help 不再保留别名。"""
-    from nonebot_plugin_bili_dynamic.command import bili_cmd
+    from nonebot_plugin_bili_dynamic.handlers.command import bili_cmd
 
     command = bili_cmd.command()
 
@@ -59,14 +59,14 @@ def test_resolve_group_target_matches_current_group_only(monkeypatch, tmp_path):
     """测试名称匹配只在当前群订阅中进行，不回退到其他群。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
-    from nonebot_plugin_bili_dynamic.user_resolver import resolve_group_target
+    from nonebot_plugin_bili_dynamic.handlers.command import resolve_group_target
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
     manager.add_group_subscription("10002", TargetState(uid=2, name="隔壁主播"))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.user_resolver.data_manager", manager
+        "nonebot_plugin_bili_dynamic.handlers.command.data_manager", manager
     )
 
     matched = resolve_group_target("测试UP", "10001")
@@ -84,14 +84,14 @@ def test_resolve_group_target_returns_candidates_for_ambiguous_names(
     """测试多个接近候选时会返回列表而不是直接自动选中。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
-    from nonebot_plugin_bili_dynamic.user_resolver import resolve_group_target
+    from nonebot_plugin_bili_dynamic.handlers.command import resolve_group_target
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
     manager.add_group_subscription("10001", TargetState(uid=2, name="测试UP备份"))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.user_resolver.data_manager", manager
+        "nonebot_plugin_bili_dynamic.handlers.command.data_manager", manager
     )
 
     result = resolve_group_target("测试UP", "10001")
@@ -107,20 +107,20 @@ def test_resolve_group_target_returns_candidates_for_ambiguous_names(
 
 def test_bind_current_group_target_binds_runtime_target(monkeypatch):
     """测试群聊中会同步绑定当前群的推送目标。"""
-    from nonebot_plugin_bili_dynamic.command import _bind_current_group_target
+    from nonebot_plugin_bili_dynamic.handlers.command import _bind_current_group_target
 
     bind_calls: list[tuple[str, object]] = []
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command._resolve_group_id",
+        "nonebot_plugin_bili_dynamic.handlers.command._resolve_group_id",
         lambda session: "10001",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.get_target",
+        "nonebot_plugin_bili_dynamic.handlers.command.get_target",
         lambda event, bot: "target",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.data_manager.bind_group_target",
+        "nonebot_plugin_bili_dynamic.handlers.command.data_manager.bind_group_target",
         lambda group_id, target: bind_calls.append((group_id, target)),
     )
 
@@ -134,10 +134,10 @@ def test_bind_current_group_target_binds_runtime_target(monkeypatch):
 
 def test_bind_current_group_target_returns_none_in_private(monkeypatch):
     """测试私聊中不会绑定群推送目标。"""
-    from nonebot_plugin_bili_dynamic.command import _bind_current_group_target
+    from nonebot_plugin_bili_dynamic.handlers.command import _bind_current_group_target
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command._resolve_group_id",
+        "nonebot_plugin_bili_dynamic.handlers.command._resolve_group_id",
         lambda session: None,
     )
 
@@ -151,10 +151,10 @@ def test_bind_current_group_target_returns_none_in_private(monkeypatch):
 def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
     """测试未持久化登录时不会再从插件配置回退。"""
     from nonebot_plugin_bili_dynamic.core.data_models import CredentialData
-    from nonebot_plugin_bili_dynamic.credential import load_credential_data
+    from nonebot_plugin_bili_dynamic.infra.auth import load_credential_data
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.credential.data_manager.get_credential_data",
+        "nonebot_plugin_bili_dynamic.infra.auth.data_manager.get_credential_data",
         lambda: CredentialData(),
     )
 
@@ -166,10 +166,10 @@ def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
 
 def test_get_login_notice_superuser_uses_sorted_first(monkeypatch):
     """测试登录失效提醒只会选用排序后的首个超管。"""
-    from nonebot_plugin_bili_dynamic.credential import get_login_notice_superuser
+    from nonebot_plugin_bili_dynamic.infra.auth import get_login_notice_superuser
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.credential.SUPERUSERS",
+        "nonebot_plugin_bili_dynamic.infra.auth.SUPERUSERS",
         {"30002", "30001"},
     )
 
@@ -179,7 +179,7 @@ def test_get_login_notice_superuser_uses_sorted_first(monkeypatch):
 @pytest.mark.asyncio
 async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypatch):
     """测试同一轮登录失效只私聊首个超管一次。"""
-    from nonebot_plugin_bili_dynamic.credential import (
+    from nonebot_plugin_bili_dynamic.infra.auth import (
         notify_login_invalid_once,
         reset_login_invalid_notify_state,
     )
@@ -192,11 +192,11 @@ async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypat
             return {"message_id": 1}
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.credential.SUPERUSERS",
+        "nonebot_plugin_bili_dynamic.infra.auth.SUPERUSERS",
         {"30002", "30001"},
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.credential._iter_active_onebot11_bots",
+        "nonebot_plugin_bili_dynamic.infra.auth._iter_active_onebot11_bots",
         lambda: [FakeBot()],
     )
 
@@ -217,7 +217,8 @@ async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypat
 @pytest.mark.asyncio
 async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeypatch):
     """测试启动校验发现凭据失效且不可刷新时会触发提醒。"""
-    from nonebot_plugin_bili_dynamic.credential import ensure_credential_valid
+    from nonebot_plugin_bili_dynamic.core.data_models import CredentialData
+    from nonebot_plugin_bili_dynamic.infra.auth import ensure_credential_valid
 
     notifications: list[str] = []
 
@@ -233,11 +234,15 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
         return True
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.credential.load_credential_data",
-        lambda: (SimpleNamespace(to_credential=lambda: FakeCredential()), "stored"),
+        "nonebot_plugin_bili_dynamic.infra.auth.load_credential_data",
+        lambda: (CredentialData(sessdata="sess"), "stored"),
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.credential.notify_login_invalid_once",
+        "nonebot_plugin_bili_dynamic.infra.auth.build_credential",
+        lambda _data: FakeCredential(),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.infra.auth.notify_login_invalid_once",
         fake_notify,
     )
 
@@ -252,7 +257,7 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
     """测试二维码登录会在超时后结束并清理会话。"""
     from bilibili_api import login_v2
 
-    from nonebot_plugin_bili_dynamic.command import _wait_for_qr_login_result
+    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
 
     cleared: list[str] = []
 
@@ -260,19 +265,19 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
         return login_v2.QrCodeLoginEvents.SCAN, None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.poll_qr_login",
+        "nonebot_plugin_bili_dynamic.handlers.command.poll_qr_login",
         fake_poll_qr_login,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.cancel_qr_login",
+        "nonebot_plugin_bili_dynamic.handlers.command.cancel_qr_login",
         lambda user_id: cleared.append(user_id) or True,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command._LOGIN_POLL_INTERVAL_SECONDS",
+        "nonebot_plugin_bili_dynamic.handlers.command._LOGIN_POLL_INTERVAL_SECONDS",
         0.0,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command._LOGIN_TIMEOUT_SECONDS",
+        "nonebot_plugin_bili_dynamic.handlers.command._LOGIN_TIMEOUT_SECONDS",
         0.01,
     )
 
@@ -389,7 +394,7 @@ async def test_scan_stale_group_ids_uses_group_list_intersection(monkeypatch, tm
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.group_runtime import (
+    from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
         scan_stale_group_ids,
     )
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
@@ -420,11 +425,11 @@ async def test_scan_stale_group_ids_uses_group_list_intersection(monkeypatch, tm
             return [{"group_id": 10001}]
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.group_runtime.data_manager",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
         manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.group_runtime._iter_active_onebot11_bots",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_onebot11_bots",
         lambda: [FakeBot()],
     )
 
@@ -448,7 +453,7 @@ async def test_scan_stale_group_ids_skips_groups_without_active_bot(
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.group_runtime import scan_stale_group_ids
+    from nonebot_plugin_bili_dynamic.runtime.group_runtime import scan_stale_group_ids
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
@@ -459,11 +464,11 @@ async def test_scan_stale_group_ids_skips_groups_without_active_bot(
     )
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.group_runtime.data_manager",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
         manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.group_runtime._iter_active_onebot11_bots",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_onebot11_bots",
         lambda: [],
     )
 
@@ -485,7 +490,7 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.group_runtime import (
+    from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
         split_sendable_and_stale_group_ids,
     )
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
@@ -503,7 +508,7 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
     )
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.group_runtime.data_manager",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
         manager,
     )
 
@@ -511,7 +516,7 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
         raise AssertionError("should reuse prefetched mapping")
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.group_runtime.get_accessible_group_ids_by_self_id",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.get_accessible_group_ids_by_self_id",
         fail_if_called,
     )
 
@@ -527,7 +532,7 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
 def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tmp_path):
     """测试清理失效群会删除群文件和无引用目标状态。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.group_runtime import cleanup_stale_groups
+    from nonebot_plugin_bili_dynamic.runtime.group_runtime import cleanup_stale_groups
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
@@ -536,7 +541,7 @@ def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tm
     manager.add_group_subscription("10002", TargetState(uid=2, name="B"))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.group_runtime.data_manager",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
         manager,
     )
 
@@ -553,37 +558,34 @@ def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tm
 async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
     """测试动态轮询每轮只预取一次群列表。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.scheduler import check_dynamics
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
     fetch_calls = 0
     send_calls: list[tuple[list[str], dict[str, set[str]] | None]] = []
 
-    class FakeUser:
-        def __init__(self, uid: int, credential):
-            assert uid == 1
-            assert credential == "credential"
-
-        async def get_dynamics_new(self, offset: str = ""):
-            assert offset == ""
-            return {
-                "items": [
-                    {
-                        "type": "DYNAMIC_TYPE_WORD",
-                        "id_str": "111",
-                        "modules": {
-                            "module_author": {
-                                "mid": 1,
-                                "name": "测试UP",
-                                "pub_ts": 2,
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第一条动态"},
-                            },
+    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
+        assert uid == 1
+        assert credential == "credential"
+        assert offset == ""
+        return {
+            "items": [
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "111",
+                    "modules": {
+                        "module_author": {
+                            "mid": 1,
+                            "name": "测试UP",
+                            "pub_ts": 2,
                         },
-                    }
-                ]
-            }
+                        "module_dynamic": {
+                            "desc": {"text": "第一条动态"},
+                        },
+                    },
+                }
+            ]
+        }
 
     async def fake_get_accessible_group_ids_by_self_id(**_kwargs):
         nonlocal fetch_calls
@@ -601,43 +603,43 @@ async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.get_credential",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.bili_user.User",
-        FakeUser,
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.update_target",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.apply_target_profile",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.apply_target_profile",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.get_group_ids_by_target",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_group_ids_by_target",
         lambda uid: ["10001", "10002"] if uid == 1 else [],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler._render_or_format",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler._render_or_format",
         fake_render_or_format,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.get_accessible_group_ids_by_self_id",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_accessible_group_ids_by_self_id",
         fake_get_accessible_group_ids_by_self_id,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler._send_to_groups",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler._send_to_groups",
         fake_send_to_groups,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.asyncio.sleep",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -653,52 +655,49 @@ async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
 ):
     """测试启动时会刷新动态基线，从而跳过停机期间的历史动态。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.scheduler import (
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import (
         refresh_dynamic_baselines_on_startup,
     )
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
     update_calls: list[tuple[int, int]] = []
 
-    class FakeUser:
-        def __init__(self, uid: int, credential):
-            assert uid == 1
-            assert credential == "credential"
-
-        async def get_dynamics_new(self, offset: str = ""):
-            assert offset == ""
-            return {
-                "items": [
-                    {
-                        "type": "DYNAMIC_TYPE_WORD",
-                        "id_str": "222",
-                        "modules": {
-                            "module_author": {
-                                "mid": 1,
-                                "name": "测试UP",
-                                "pub_ts": 5,
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第二条动态"},
-                            },
+    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
+        assert uid == 1
+        assert credential == "credential"
+        assert offset == ""
+        return {
+            "items": [
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "222",
+                    "modules": {
+                        "module_author": {
+                            "mid": 1,
+                            "name": "测试UP",
+                            "pub_ts": 5,
+                        },
+                        "module_dynamic": {
+                            "desc": {"text": "第二条动态"},
                         },
                     },
-                    {
-                        "type": "DYNAMIC_TYPE_WORD",
-                        "id_str": "111",
-                        "modules": {
-                            "module_author": {
-                                "mid": 1,
-                                "name": "测试UP",
-                                "pub_ts": 3,
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第一条动态"},
-                            },
+                },
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "111",
+                    "modules": {
+                        "module_author": {
+                            "mid": 1,
+                            "name": "测试UP",
+                            "pub_ts": 3,
+                        },
+                        "module_dynamic": {
+                            "desc": {"text": "第一条动态"},
                         },
                     },
-                ]
-            }
+                },
+            ]
+        }
 
     async def fake_sleep(*_args, **_kwargs):
         return None
@@ -707,19 +706,19 @@ async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
         update_calls.append((uid, kwargs["last_dynamic_ts"]))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.update_target",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
         fake_update_target,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.bili_user.User",
-        FakeUser,
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.asyncio.sleep",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -732,51 +731,48 @@ async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
 async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeypatch):
     """测试缺少动态基线时只建立时间戳，不补发历史动态。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.scheduler import check_dynamics
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=0)
     update_calls: list[tuple[int, int]] = []
     send_calls: list[list[str]] = []
 
-    class FakeUser:
-        def __init__(self, uid: int, credential):
-            assert uid == 1
-            assert credential == "credential"
-
-        async def get_dynamics_new(self, offset: str = ""):
-            assert offset == ""
-            return {
-                "items": [
-                    {
-                        "type": "DYNAMIC_TYPE_WORD",
-                        "id_str": "222",
-                        "modules": {
-                            "module_author": {
-                                "mid": 1,
-                                "name": "测试UP",
-                                "pub_ts": 5,
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第二条动态"},
-                            },
+    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
+        assert uid == 1
+        assert credential == "credential"
+        assert offset == ""
+        return {
+            "items": [
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "222",
+                    "modules": {
+                        "module_author": {
+                            "mid": 1,
+                            "name": "测试UP",
+                            "pub_ts": 5,
+                        },
+                        "module_dynamic": {
+                            "desc": {"text": "第二条动态"},
                         },
                     },
-                    {
-                        "type": "DYNAMIC_TYPE_WORD",
-                        "id_str": "111",
-                        "modules": {
-                            "module_author": {
-                                "mid": 1,
-                                "name": "测试UP",
-                                "pub_ts": 3,
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第一条动态"},
-                            },
+                },
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "111",
+                    "modules": {
+                        "module_author": {
+                            "mid": 1,
+                            "name": "测试UP",
+                            "pub_ts": 3,
+                        },
+                        "module_dynamic": {
+                            "desc": {"text": "第一条动态"},
                         },
                     },
-                ]
-            }
+                },
+            ]
+        }
 
     async def fake_get_accessible_group_ids_by_self_id(**_kwargs):
         return {"30001": {"10001"}}
@@ -791,31 +787,31 @@ async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeyp
         update_calls.append((uid, kwargs["last_dynamic_ts"]))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.get_credential",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.bili_user.User",
-        FakeUser,
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.update_target",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
         fake_update_target,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.get_accessible_group_ids_by_self_id",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_accessible_group_ids_by_self_id",
         fake_get_accessible_group_ids_by_self_id,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler._send_to_groups",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler._send_to_groups",
         fake_send_to_groups,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.asyncio.sleep",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -831,19 +827,16 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
     from bilibili_api.exceptions import ResponseCodeException
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.scheduler import check_dynamics
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
     notifications: list[str] = []
 
-    class FakeUser:
-        def __init__(self, uid: int, credential):
-            assert uid == 1
-            assert credential == "credential"
-
-        async def get_dynamics_new(self, offset: str = ""):
-            assert offset == ""
-            raise ResponseCodeException(-101, "expired", {})
+    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
+        assert uid == 1
+        assert credential == "credential"
+        assert offset == ""
+        raise ResponseCodeException(-101, "expired", {})
 
     async def fake_get_accessible_group_ids_by_self_id(**_kwargs):
         return {}
@@ -856,27 +849,27 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.get_credential",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.get_accessible_group_ids_by_self_id",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_accessible_group_ids_by_self_id",
         fake_get_accessible_group_ids_by_self_id,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.bili_user.User",
-        FakeUser,
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.notify_login_invalid_once",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.notify_login_invalid_once",
         fake_notify,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.asyncio.sleep",
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -887,7 +880,7 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
 
 def test_extract_profile_from_user_info():
     """测试从用户详情中提取原插件风格的资料字段。"""
-    from nonebot_plugin_bili_dynamic.profile import (
+    from nonebot_plugin_bili_dynamic.core.profile import (
         extract_profile_from_user_info,
         format_profile_summary,
     )
@@ -928,58 +921,56 @@ def test_extract_profile_from_user_info():
 @pytest.mark.asyncio
 async def test_fetch_latest_dynamic_messages(monkeypatch):
     """测试主动获取最新动态（渲染失败时回退到文本）。"""
-    from nonebot_plugin_bili_dynamic.command import _fetch_latest_dynamic_messages
+    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_latest_dynamic_messages
 
-    class FakeUser:
-        def __init__(self, uid: int, credential):
-            assert uid == 10001
-            assert credential == "credential"
-
-        async def get_dynamics_new(self, offset: str = ""):
-            assert offset == ""
-            return {
-                "items": [
-                    {
-                        "type": "DYNAMIC_TYPE_WORD",
-                        "id_str": "111",
-                        "modules": {
-                            "module_author": {
-                                "name": "测试UP",
-                                "pub_time": "2026-03-13 18:00:00",
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第一条动态"},
+    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
+        assert uid == 10001
+        assert credential == "credential"
+        assert offset == ""
+        return {
+            "items": [
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "111",
+                    "modules": {
+                        "module_author": {
+                            "name": "测试UP",
+                            "pub_time": "2026-03-13 18:00:00",
+                        },
+                        "module_dynamic": {
+                            "desc": {"text": "第一条动态"},
+                        },
+                    },
+                },
+                {
+                    "type": "DYNAMIC_TYPE_AV",
+                    "id_str": "222",
+                    "modules": {
+                        "module_author": {
+                            "name": "测试UP",
+                            "pub_time": "2026-03-13 17:00:00",
+                        },
+                        "module_dynamic": {
+                            "desc": {"text": "第二条动态"},
+                            "major": {
+                                "type": "MAJOR_TYPE_ARCHIVE",
+                                "archive": {"title": "测试视频"},
                             },
                         },
                     },
-                    {
-                        "type": "DYNAMIC_TYPE_AV",
-                        "id_str": "222",
-                        "modules": {
-                            "module_author": {
-                                "name": "测试UP",
-                                "pub_time": "2026-03-13 17:00:00",
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第二条动态"},
-                                "major": {
-                                    "type": "MAJOR_TYPE_ARCHIVE",
-                                    "archive": {"title": "测试视频"},
-                                },
-                            },
-                        },
-                    },
-                ]
-            }
+                },
+            ]
+        }
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.get_credential", lambda: "credential"
+        "nonebot_plugin_bili_dynamic.handlers.command.get_credential", lambda: "credential"
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.bili_user.User", FakeUser
+        "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.data_manager.get_target",
+        "nonebot_plugin_bili_dynamic.handlers.command.data_manager.get_target",
         lambda uid: None,
     )
 
@@ -987,7 +978,7 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
         raise RuntimeError("render unavailable in test")
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.render_dynamic_card", fake_render
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.render_dynamic_card", fake_render
     )
 
     messages = await _fetch_latest_dynamic_messages(10001, 3)
@@ -1004,42 +995,40 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
 @pytest.mark.asyncio
 async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
     """测试主动获取最新动态在渲染成功时使用原插件默认图文样式。"""
-    from nonebot_plugin_bili_dynamic.command import _fetch_latest_dynamic_messages
+    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_latest_dynamic_messages
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
 
-    class FakeUser:
-        def __init__(self, uid: int, credential):
-            assert uid == 10001
-            assert credential == "credential"
-
-        async def get_dynamics_new(self, offset: str = ""):
-            assert offset == ""
-            return {
-                "items": [
-                    {
-                        "type": "DYNAMIC_TYPE_WORD",
-                        "id_str": "111",
-                        "modules": {
-                            "module_author": {
-                                "name": "测试UP",
-                                "pub_time": "2026-03-13 18:00:00",
-                            },
-                            "module_dynamic": {
-                                "desc": {"text": "第一条动态"},
-                            },
+    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
+        assert uid == 10001
+        assert credential == "credential"
+        assert offset == ""
+        return {
+            "items": [
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "111",
+                    "modules": {
+                        "module_author": {
+                            "name": "测试UP",
+                            "pub_time": "2026-03-13 18:00:00",
                         },
-                    }
-                ]
-            }
+                        "module_dynamic": {
+                            "desc": {"text": "第一条动态"},
+                        },
+                    },
+                }
+            ]
+        }
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.get_credential", lambda: "credential"
+        "nonebot_plugin_bili_dynamic.handlers.command.get_credential", lambda: "credential"
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.bili_user.User", FakeUser
+        "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.data_manager.get_target",
+        "nonebot_plugin_bili_dynamic.handlers.command.data_manager.get_target",
         lambda uid: TargetState(uid=uid, name="测试UP"),
     )
 
@@ -1047,7 +1036,7 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
         return b"fake-image"
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.render_dynamic_card", fake_render
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.render_dynamic_card", fake_render
     )
 
     messages = await _fetch_latest_dynamic_messages(10001, 1)
@@ -1062,13 +1051,13 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
 async def test_build_live_push_message_uses_one_msg_style(monkeypatch):
     """测试直播开播消息在渲染成功时使用原插件默认图文样式。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.scheduler import build_live_push_message
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import build_live_push_message
 
     async def fake_render(*_args, **_kwargs):
         return b"fake-live-image"
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.scheduler.render_live_card", fake_render
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.render_live_card", fake_render
     )
 
     message = await build_live_push_message(
@@ -1090,26 +1079,23 @@ async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
     """测试订阅初始化时不会吞掉登录失效异常。"""
     from bilibili_api.exceptions import ResponseCodeException
 
-    from nonebot_plugin_bili_dynamic.command import _fetch_target_state
-
-    class FakeUser:
-        def __init__(self, uid: int, credential):
-            assert uid == 12345
-            assert credential == "credential"
-
-        async def get_user_info(self):
-            return {"name": "测试UP"}
-
-        async def get_live_info(self):
-            raise ResponseCodeException(-101, "expired", {})
+    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_target_state
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.get_credential",
+        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
         lambda: "credential",
     )
+    async def fake_get_user_info(uid: int, credential):
+        return {"name": "测试UP"}
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.bili_user.User",
-        FakeUser,
+        "nonebot_plugin_bili_dynamic.handlers.command.get_user_info",
+        fake_get_user_info,
+    )
+    async def fake_get_user_live_info(uid: int, credential):
+        raise ResponseCodeException(-101, "expired", {})
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.get_user_live_info",
+        fake_get_user_live_info,
     )
 
     with pytest.raises(ResponseCodeException):
@@ -1118,7 +1104,7 @@ async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
 
 def test_format_live_close_msg_matches_simple_msg():
     """测试直播结束提示与原插件默认 SimpleMsg 对齐。"""
-    from nonebot_plugin_bili_dynamic.scheduler import _format_live_close_msg
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import _format_live_close_msg
 
     assert _format_live_close_msg("测试UP") == "测试UP 直播结束啦!"
     assert (
@@ -1132,7 +1118,7 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
     """测试二维码登录轮询在成功时返回凭据。"""
     from bilibili_api import login_v2
 
-    from nonebot_plugin_bili_dynamic.command import _wait_for_qr_login_result
+    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
     from nonebot_plugin_bili_dynamic.core.data_models import CredentialData
 
     credential = CredentialData(sessdata="sess")
@@ -1153,11 +1139,11 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
         sleep_calls.append(seconds)
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.poll_qr_login",
+        "nonebot_plugin_bili_dynamic.handlers.command.poll_qr_login",
         fake_poll_qr_login,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.asyncio.sleep", fake_sleep
+        "nonebot_plugin_bili_dynamic.handlers.command.asyncio.sleep", fake_sleep
     )
 
     message, result = await _wait_for_qr_login_result("20000")
@@ -1172,7 +1158,7 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
     """测试二维码登录轮询在超时时返回提示。"""
     from bilibili_api import login_v2
 
-    from nonebot_plugin_bili_dynamic.command import _wait_for_qr_login_result
+    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
 
     states = iter(
         [
@@ -1190,11 +1176,11 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
         sleep_calls.append(seconds)
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.poll_qr_login",
+        "nonebot_plugin_bili_dynamic.handlers.command.poll_qr_login",
         fake_poll_qr_login,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.command.asyncio.sleep", fake_sleep
+        "nonebot_plugin_bili_dynamic.handlers.command.asyncio.sleep", fake_sleep
     )
 
     message, result = await _wait_for_qr_login_result("20000")
@@ -1202,3 +1188,6 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
     assert message == "登录失败 二维码已过期"
     assert result is None
     assert sleep_calls == [3.0]
+
+
+
