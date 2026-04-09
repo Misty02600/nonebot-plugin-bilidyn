@@ -1,6 +1,6 @@
 [project]
 name = "nonebot-plugin-bili-dynamic"
-version = "0.1.0"
+version = "0.2.0"
 description = "NoneBot2 B站动态订阅推送插件"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -55,7 +55,7 @@ build-backend = "uv_build"
 
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "0.1.0"                           # 当前版本
+version = "0.2.0"                           # 当前版本
 tag_format = "v$version"
 version_files = ["pyproject.toml:^version"]
 major_version_zero = true                   # 允许 0.x.x 版本号
