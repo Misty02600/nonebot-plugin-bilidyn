@@ -68,7 +68,7 @@ bili_cmd = on_alconna(
         Subcommand(
             "clear",
             Args["confirm?", str],
-            help_text="清理 OneBot11 已失效的群配置",
+            help_text="清理当前已失效的群推送配置",
         ),
         Subcommand("login", help_text="发起二维码登录"),
         Subcommand(
@@ -309,8 +309,8 @@ def _format_clear_preview(
             [
                 "",
                 (
-                    f"另有 {len(skipped_group_ids)} 个群因未绑定推送目标、"
-                    "并非 OneBot11 群，或对应 Bot 当前未在线，本次未检查。"
+                    f"另有 {len(skipped_group_ids)} 个群因未绑定群聊推送目标、"
+                    "当前适配器暂不支持非侵入式检查，或对应 Bot 当前未在线，本次未检查。"
                 ),
             ]
         )
@@ -427,18 +427,18 @@ async def handle_clear(
     confirm: Query[str] = Query("clear.confirm", ""),
 ) -> None:
     if not _is_superuser(event):
-        await bili_cmd.finish("只有超管可以清理失效群配置")
+        await bili_cmd.finish("只有超管可以清理失效群推送配置")
 
     report = await scan_stale_group_ids(force_refresh=True)
     if report.checkable_group_ids and not report.available_self_ids:
-        await bili_cmd.finish("当前没有可用的 OneBot V11 连接，无法检查失效群配置")
+        await bili_cmd.finish("当前没有可用的群场景检查能力，无法确认失效群配置")
 
     if not report.stale_group_ids:
         if report.skipped_group_ids:
             await bili_cmd.finish(
                 "未找到失效的群配置\n"
-                f"有 {len(report.skipped_group_ids)} 个群因未绑定推送目标、"
-                "并非 OneBot11 群，或对应 Bot 当前未在线，本次未检查"
+                f"有 {len(report.skipped_group_ids)} 个群因未绑定群聊推送目标、"
+                "当前适配器暂不支持非侵入式检查，或对应 Bot 当前未在线，本次未检查"
             )
         await bili_cmd.finish("未找到失效的群配置")
 

@@ -388,10 +388,13 @@ def test_data_manager_delete_group_removes_group_file_and_unused_target(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_scan_stale_group_ids_uses_group_list_intersection(monkeypatch, tmp_path):
-    """测试失效群扫描会按 OneBot11 当前群列表求差集。"""
+async def test_scan_stale_group_ids_uses_group_scene_intersection(
+    monkeypatch, tmp_path
+):
+    """测试失效群扫描会按当前可访问的群场景求差集。"""
     from nonebot_plugin_alconna.uniseg import Target
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
+    from nonebot_plugin_uninfo import Scene, SceneType
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
     from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
@@ -413,24 +416,47 @@ async def test_scan_stale_group_ids_uses_group_list_intersection(monkeypatch, tm
 
     class FakeBot:
         self_id: ClassVar[str] = "30001"
-        get_group_list_calls: ClassVar[int] = 0
-        call_api_calls: ClassVar[list[tuple[str, dict[str, bool]]]] = []
+        adapter: ClassVar[SimpleNamespace] = SimpleNamespace(
+            get_name=lambda: "OneBot V11"
+        )
 
-        async def get_group_list(self):
-            type(self).get_group_list_calls += 1
-            return [{"group_id": 10001}]
+    class FakeFetcher:
+        clean_calls: ClassVar[int] = 0
+        query_scenes_calls: ClassVar[
+            list[tuple[str, SceneType | None, str | None]]
+        ] = []
+        query_scene_calls: ClassVar[list[str]] = []
 
-        async def call_api(self, action: str, **params):
-            type(self).call_api_calls.append((action, params))
-            return [{"group_id": 10001}]
+        def clean(self):
+            type(self).clean_calls += 1
+
+        async def query_scenes(
+            self, bot, scene_type: SceneType | None = None, *, parent_scene_id=None
+        ):
+            type(self).query_scenes_calls.append(
+                (bot.self_id, scene_type, parent_scene_id)
+            )
+            yield Scene(id="10001", type=SceneType.GROUP, name="群 10001")
+
+        async def query_scene(
+            self, bot, scene_type: SceneType, scene_id: str, *, parent_scene_id=None
+        ):
+            type(self).query_scene_calls.append(scene_id)
+            raise AssertionError("should reuse batch scene mapping")
+
+    fake_interface = SimpleNamespace(fetcher=FakeFetcher())
 
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
         manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_onebot11_bots",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_bots",
         lambda: [FakeBot()],
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.get_interface",
+        lambda bot: fake_interface,
     )
 
     report = await scan_stale_group_ids(force_refresh=True)
@@ -440,8 +466,91 @@ async def test_scan_stale_group_ids_uses_group_list_intersection(monkeypatch, tm
     assert report.checked_group_ids == ["10001", "10002"]
     assert report.stale_group_ids == ["10002"]
     assert report.skipped_group_ids == []
-    assert FakeBot.get_group_list_calls == 0
-    assert FakeBot.call_api_calls == [("get_group_list", {"no_cache": True})]
+    assert FakeFetcher.clean_calls == 1
+    assert FakeFetcher.query_scenes_calls == [("30001", SceneType.GROUP, None)]
+    assert FakeFetcher.query_scene_calls == []
+
+
+@pytest.mark.asyncio
+async def test_scan_stale_group_ids_falls_back_to_query_scene(
+    monkeypatch, tmp_path
+):
+    """测试批量群场景查询不可用时，会按单群回退检查。"""
+    from nonebot_plugin_alconna.uniseg import Target
+    from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
+    from nonebot_plugin_uninfo import Scene, SceneType
+
+    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
+    from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
+        scan_stale_group_ids,
+    )
+    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+
+    manager = DataManager(tmp_path)
+    manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
+    manager.add_group_subscription("10002", TargetState(uid=2, name="B"))
+    manager.bind_group_target(
+        "10001",
+        Target("10001", self_id="30001", adapter=SupportAdapter.onebot11),
+    )
+    manager.bind_group_target(
+        "10002",
+        Target("10002", self_id="30001", adapter=SupportAdapter.onebot11),
+    )
+
+    class FakeBot:
+        self_id: ClassVar[str] = "30001"
+        adapter: ClassVar[SimpleNamespace] = SimpleNamespace(
+            get_name=lambda: "OneBot V11"
+        )
+
+    class FakeFetcher:
+        query_scenes_calls: ClassVar[int] = 0
+        query_scene_calls: ClassVar[list[str]] = []
+
+        def clean(self):
+            return None
+
+        async def query_scenes(
+            self, bot, scene_type: SceneType | None = None, *, parent_scene_id=None
+        ):
+            type(self).query_scenes_calls += 1
+            if False:
+                yield Scene(id="0", type=SceneType.GROUP, name="unused")
+            raise NotImplementedError
+
+        async def query_scene(
+            self, bot, scene_type: SceneType, scene_id: str, *, parent_scene_id=None
+        ):
+            type(self).query_scene_calls.append(scene_id)
+            if scene_id == "10001":
+                return Scene(id="10001", type=SceneType.GROUP, name="群 10001")
+            return None
+
+    fake_interface = SimpleNamespace(fetcher=FakeFetcher())
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
+        manager,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_bots",
+        lambda: [FakeBot()],
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime.get_interface",
+        lambda bot: fake_interface,
+    )
+
+    report = await scan_stale_group_ids(force_refresh=True)
+
+    assert report.available_self_ids == ["30001"]
+    assert report.checkable_group_ids == ["10001", "10002"]
+    assert report.checked_group_ids == ["10001", "10002"]
+    assert report.stale_group_ids == ["10002"]
+    assert report.skipped_group_ids == []
+    assert FakeFetcher.query_scenes_calls == 1
+    assert FakeFetcher.query_scene_calls == ["10001", "10002"]
 
 
 @pytest.mark.asyncio
@@ -468,7 +577,7 @@ async def test_scan_stale_group_ids_skips_groups_without_active_bot(
         manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_onebot11_bots",
+        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_bots",
         lambda: [],
     )
 
@@ -555,14 +664,71 @@ def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tm
 
 
 @pytest.mark.asyncio
-async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
-    """测试动态轮询每轮只预取一次群列表。"""
+async def test_send_to_groups_warns_on_action_failed(monkeypatch):
+    """测试发送遇到 ActionFailed 时会记录 warning 而不是异常日志。"""
+    from nonebot.adapters.onebot.v11.exception import ActionFailed
+
+    from nonebot_plugin_alconna.uniseg import UniMessage
+
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import _send_to_groups
+
+    warnings: list[str] = []
+    exceptions: list[str] = []
+
+    async def fake_send(*_args, **_kwargs):
+        raise ActionFailed(
+            status="failed",
+            retcode=1200,
+            message="GROUP_NOT_FOUND",
+            wording="group missing",
+        )
+
+    async def fake_sleep(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_group_target",
+        lambda group_id: SimpleNamespace(id=group_id),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.UniMessage.send",
+        fake_send,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.logger.warning",
+        lambda message: warnings.append(message),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.logger.exception",
+        lambda message: exceptions.append(message),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        fake_sleep,
+    )
+
+    await _send_to_groups(
+        ["10001"],
+        UniMessage("hello"),
+        target_label="测试UP(1)",
+    )
+
+    assert exceptions == []
+    assert len(warnings) == 1
+    assert "群 10001 推送失败" in warnings[0]
+    assert "target=测试UP(1)" in warnings[0]
+    assert "kind=text" in warnings[0]
+    assert "GROUP_NOT_FOUND" in warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_check_dynamics_sends_directly_by_config(monkeypatch):
+    """测试动态轮询按配置直接发送，不再预取群列表。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
     from nonebot_plugin_bili_dynamic.runtime.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
-    fetch_calls = 0
-    send_calls: list[tuple[list[str], dict[str, set[str]] | None]] = []
+    send_calls: list[tuple[list[str], str | None]] = []
 
     async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
         assert uid == 1
@@ -587,14 +753,9 @@ async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
             ]
         }
 
-    async def fake_get_accessible_group_ids_by_self_id(**_kwargs):
-        nonlocal fetch_calls
-        fetch_calls += 1
-        return {"30001": {"10001", "10002"}}
-
     async def fake_send_to_groups(group_ids, message, **kwargs):
         assert message == "rendered"
-        send_calls.append((list(group_ids), kwargs.get("accessible_group_ids_by_self_id")))
+        send_calls.append((list(group_ids), kwargs.get("target_label")))
 
     async def fake_render_or_format(*_args, **_kwargs):
         return "rendered"
@@ -631,10 +792,6 @@ async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
         fake_render_or_format,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_accessible_group_ids_by_self_id",
-        fake_get_accessible_group_ids_by_self_id,
-    )
-    monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.runtime.scheduler._send_to_groups",
         fake_send_to_groups,
     )
@@ -645,8 +802,7 @@ async def test_check_dynamics_prefetches_group_list_once_per_run(monkeypatch):
 
     await check_dynamics()
 
-    assert fetch_calls == 1
-    assert send_calls == [(["10001", "10002"], {"30001": {"10001", "10002"}})]
+    assert send_calls == [(["10001", "10002"], "测试UP(1)")]
 
 
 @pytest.mark.asyncio
@@ -774,9 +930,6 @@ async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeyp
             ]
         }
 
-    async def fake_get_accessible_group_ids_by_self_id(**_kwargs):
-        return {"30001": {"10001"}}
-
     async def fake_send_to_groups(group_ids, _message, **_kwargs):
         send_calls.append(list(group_ids))
 
@@ -801,10 +954,6 @@ async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeyp
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
         fake_update_target,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_accessible_group_ids_by_self_id",
-        fake_get_accessible_group_ids_by_self_id,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.runtime.scheduler._send_to_groups",
@@ -838,9 +987,6 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
         assert offset == ""
         raise ResponseCodeException(-101, "expired", {})
 
-    async def fake_get_accessible_group_ids_by_self_id(**_kwargs):
-        return {}
-
     async def fake_notify(message: str = "") -> bool:
         notifications.append(message)
         return True
@@ -855,10 +1001,6 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_accessible_group_ids_by_self_id",
-        fake_get_accessible_group_ids_by_self_id,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",

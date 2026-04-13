@@ -1,13 +1,15 @@
-"""OneBot V11 群可达性检测与失效群清理。"""
+"""群推送目标可达性检测与失效配置清理。"""
 
 from __future__ import annotations
 
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
 
-from nonebot import get_bots
+from nonebot import get_bots, logger
+from nonebot.adapters import Bot
+from nonebot_plugin_alconna.uniseg import Target
+from nonebot_plugin_uninfo import SceneType, get_interface
 
 from ..infra.data_manager import data_manager
 
@@ -26,58 +28,73 @@ class GroupReachabilityScan:
     available_self_ids: list[str]
 
 
-def _get_onebot11_bot_class():
-    try:
-        from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
-    except Exception:
-        return None
-    return OneBotV11Bot
+def _iter_active_bots() -> list[Bot]:
+    return list(get_bots().values())
 
 
-def _iter_active_onebot11_bots() -> list[Any]:
-    onebot11_bot = _get_onebot11_bot_class()
-    if onebot11_bot is None:
-        return []
-    return [bot for bot in get_bots().values() if isinstance(bot, onebot11_bot)]
-
-
-def _resolve_checkable_self_id(group_id: str) -> str | None:
+def _resolve_checkable_target(group_id: str) -> Target | None:
     group = data_manager.get_group(group_id)
-    target = group.push_target
-    if target is None or target.private or target.channel or not target.self_id:
+    serialized_target = group.push_target
+    if (
+        serialized_target is None
+        or serialized_target.private
+        or serialized_target.channel
+        or not serialized_target.self_id
+    ):
         return None
-    if (target.adapter or "").strip().lower() != "onebot v11":
-        return None
-    return str(target.self_id)
+    return serialized_target.to_target()
 
 
 async def _fetch_group_ids_for_bot(
-    bot: Any, *, force_refresh: bool = False
-) -> set[str]:
+    bot: Bot, *, force_refresh: bool = False
+) -> set[str] | None:
+    interface = get_interface(bot)
+    if interface is None:
+        return None
     if force_refresh:
-        try:
-            result = await bot.call_api("get_group_list", no_cache=True)
-        except (AttributeError, TypeError):
-            result = await bot.get_group_list()
-    else:
-        result = await bot.get_group_list()
-    group_ids = {
-        str(item.get("group_id"))
-        for item in result
-        if isinstance(item, dict) and item.get("group_id") is not None
-    }
-    return group_ids
+        interface.fetcher.clean()
+    try:
+        return {
+            scene.id
+            async for scene in interface.fetcher.query_scenes(bot, SceneType.GROUP)
+        }
+    except NotImplementedError:
+        return None
+    except Exception:
+        logger.exception(
+            f"读取 Bot {bot.self_id} 的群场景列表失败，本轮将跳过基于列表的失效群检查"
+        )
+        return None
+
+
+async def _check_group_target_reachability(
+    bot: Bot,
+    group_id: str,
+) -> tuple[bool, bool | None]:
+    interface = get_interface(bot)
+    if interface is None:
+        return False, None
+    try:
+        scene = await interface.fetcher.query_scene(bot, SceneType.GROUP, group_id)
+    except NotImplementedError:
+        return False, None
+    except Exception:
+        logger.exception(
+            f"查询 Bot {bot.self_id} 下群 {group_id} 的可达性失败，本轮将跳过该群"
+        )
+        return True, None
+    return True, scene is not None
 
 
 async def get_accessible_group_ids_by_self_id(
     *, force_refresh: bool = False
 ) -> dict[str, set[str]]:
-    """读取当前在线 OneBot V11 Bot 可访问的群列表。"""
+    """读取当前在线 Bot 可确认访问的群场景列表。"""
     result: dict[str, set[str]] = {}
-    for bot in _iter_active_onebot11_bots():
-        result[str(bot.self_id)] = await _fetch_group_ids_for_bot(
-            bot, force_refresh=force_refresh
-        )
+    for bot in _iter_active_bots():
+        group_ids = await _fetch_group_ids_for_bot(bot, force_refresh=force_refresh)
+        if group_ids is not None:
+            result[str(bot.self_id)] = group_ids
     return result
 
 
@@ -97,23 +114,38 @@ async def scan_stale_group_ids(
             force_refresh=force_refresh
         )
 
+    active_bots = {str(bot.self_id): bot for bot in _iter_active_bots()}
+    available_self_ids = set(accessible)
     stale_group_ids: list[str] = []
     checkable_group_ids: list[str] = []
     checked_group_ids: list[str] = []
     skipped_group_ids: list[str] = []
 
     for group_id in configured_group_ids:
-        self_id = _resolve_checkable_self_id(group_id)
-        if self_id is None:
+        target = _resolve_checkable_target(group_id)
+        if target is None:
             skipped_group_ids.append(group_id)
             continue
+        self_id = str(target.self_id)
         checkable_group_ids.append(group_id)
-        group_list = accessible.get(self_id)
-        if group_list is None:
+        bot = active_bots.get(self_id)
+        if bot is None:
             skipped_group_ids.append(group_id)
             continue
+        group_list = accessible.get(self_id)
+        if group_list is not None:
+            available_self_ids.add(self_id)
+            checked_group_ids.append(group_id)
+            if target.id not in group_list:
+                stale_group_ids.append(group_id)
+            continue
+        supported, exists = await _check_group_target_reachability(bot, target.id)
+        if not supported or exists is None:
+            skipped_group_ids.append(group_id)
+            continue
+        available_self_ids.add(self_id)
         checked_group_ids.append(group_id)
-        if group_id not in group_list:
+        if not exists:
             stale_group_ids.append(group_id)
 
     return GroupReachabilityScan(
@@ -121,7 +153,7 @@ async def scan_stale_group_ids(
         checkable_group_ids=sorted(checkable_group_ids),
         checked_group_ids=sorted(checked_group_ids),
         skipped_group_ids=sorted(skipped_group_ids),
-        available_self_ids=sorted(accessible),
+        available_self_ids=sorted(available_self_ids),
     )
 
 
@@ -140,12 +172,13 @@ async def split_sendable_and_stale_group_ids(
     stale: list[str] = []
 
     for group_id in ordered_group_ids:
-        self_id = _resolve_checkable_self_id(group_id)
-        if self_id is None:
+        target = _resolve_checkable_target(group_id)
+        if target is None:
             sendable.append(group_id)
             continue
+        self_id = str(target.self_id)
         group_list = accessible.get(self_id)
-        if group_list is None or group_id in group_list:
+        if group_list is None or target.id in group_list:
             sendable.append(group_id)
             continue
         stale.append(group_id)

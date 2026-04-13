@@ -104,9 +104,9 @@
 | :-- | :--: | :--: | :-- |
 | `BILI_CHECK__DYNAMIC_INTERVAL` | 否 | `30` | 动态检测间隔，单位秒 |
 | `BILI_CHECK__LIVE_INTERVAL` | 否 | `30` | 直播检测间隔，单位秒 |
-| `BILI_CHECK__LOW_SPEED_START` | 否 | `0` | 低频时段起始小时 |
-| `BILI_CHECK__LOW_SPEED_END` | 否 | `8` | 低频时段结束小时 |
-| `BILI_CHECK__LOW_SPEED_MULTIPLIER` | 否 | `2` | 低频时段检测倍率 |
+| `BILI_CHECK__LOW_SPEED_START` | 否 | `1` | 低频时段起始小时 |
+| `BILI_CHECK__LOW_SPEED_END` | 否 | `9` | 低频时段结束小时 |
+| `BILI_CHECK__LOW_SPEED_MULTIPLIER` | 否 | `10` | 低频时段检测倍率 |
 | `BILI_PUSH__PUSH_INTERVAL` | 否 | `0.5` | 连续推送间隔，单位秒 |
 
 登录失效时，bot会尝试向`SUPERUSERS`的第一个账号发送重新登录提醒
@@ -121,7 +121,7 @@
 | `bili sub <UID>` | 群管理 / 群主 / 超管 | 否 | 群聊 | 为当前群订阅指定 UP 主 |
 | `bili unsub <UID / 名称>` | 群管理 / 群主 / 超管 | 否 | 群聊 | 取消当前群对指定 UP 主的订阅 |
 | `bili list` | 群聊可用 | 否 | 群聊 | 查看当前群订阅列表 |
-| `bili clear [confirm]` | 超管 | 否 | 私聊 / 群聊 | 扫描失效 OneBot11 群配置，并在确认后批量清理 |
+| `bili clear [confirm]` | 超管 | 否 | 私聊 / 群聊 | 扫描当前已失效的群推送配置，并在确认后批量清理 |
 | `bili login` | 超管 | 否 | 私聊 / 群聊 | 发起二维码登录，并自动轮询扫码结果 |
 | `bili new <UID / 名称> [count]` | 任意会话 | 否 | 群聊 / 私聊 | 主动查看某位 UP 主最近动态，默认 1 条，最多 5 条 |
 

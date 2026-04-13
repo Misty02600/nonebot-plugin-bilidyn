@@ -7,10 +7,10 @@ class CheckConfig(BaseModel):
 
     dynamic_interval: int = Field(default=30, ge=10, description="动态检测间隔(秒)")
     live_interval: int = Field(default=30, ge=10, description="直播检测间隔(秒)")
-    low_speed_start: int = Field(default=0, ge=0, le=23, description="低频时段起始小时")
-    low_speed_end: int = Field(default=8, ge=0, le=23, description="低频时段结束小时")
+    low_speed_start: int = Field(default=1, ge=0, le=23, description="低频时段起始小时")
+    low_speed_end: int = Field(default=9, ge=0, le=23, description="低频时段结束小时")
     low_speed_multiplier: int = Field(
-        default=2, ge=1, le=10, description="低频时段间隔倍率"
+        default=10, ge=1, le=10, description="低频时段间隔倍率"
     )
 
 

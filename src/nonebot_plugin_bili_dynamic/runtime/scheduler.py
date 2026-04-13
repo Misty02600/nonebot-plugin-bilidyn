@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 
 from nonebot import logger, require
+from nonebot.exception import ActionFailed
 from nonebot_plugin_alconna.uniseg import Image, UniMessage
 
 require("nonebot_plugin_apscheduler")
@@ -17,24 +18,19 @@ from ..core.data_models import (
     TargetState,
     coerce_int,
 )
+from ..core.profile import (
+    apply_profile_updates,
+    extract_profile_from_author,
+    format_profile_summary,
+)
 from ..infra.auth import (
     get_credential,
     is_login_invalid_error,
     notify_login_invalid_once,
     reset_login_invalid_notify_state,
 )
-from .group_runtime import (
-    get_accessible_group_ids_by_self_id,
-    should_warn_stale_group,
-    split_sendable_and_stale_group_ids,
-)
 from ..infra.bili_client import get_live_room_info, get_user_dynamics_new
 from ..infra.data_manager import data_manager
-from ..core.profile import (
-    apply_profile_updates,
-    extract_profile_from_author,
-    format_profile_summary,
-)
 from ..render import render_dynamic_card, render_live_card
 
 _DYNAMIC_TYPE_TEXT: dict[str, str] = {
@@ -216,31 +212,38 @@ async def _render_or_format(item: dict, target: TargetState) -> str | UniMessage
     return await build_dynamic_push_message(item, target)
 
 
+def _message_kind(message: str | UniMessage) -> str:
+    """标记发送消息的主要类型，便于 warning 日志排查。"""
+    if isinstance(message, str):
+        return "text"
+    return "image-card" if message.has(Image) else "text"
+
+
 async def _send_to_groups(
     group_ids: list[str],
     message: str | UniMessage,
     *,
-    accessible_group_ids_by_self_id: dict[str, set[str]] | None = None,
+    target_label: str | None = None,
 ) -> None:
     """向多个群发送消息。"""
     push_interval = plugin_config.bili_push.push_interval
     msg = message if isinstance(message, UniMessage) else UniMessage(message)
-    sendable_group_ids, stale_group_ids = await split_sendable_and_stale_group_ids(
-        group_ids,
-        accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
-    )
-    for group_id in stale_group_ids:
-        if should_warn_stale_group(group_id):
-            logger.warning(f"群 {group_id} 已不在当前 Bot 的群列表中，跳过本次推送")
-    for group_id in sendable_group_ids:
+    kind = _message_kind(message)
+    for group_id in group_ids:
         try:
             target = data_manager.get_group_target(group_id)
             if target is None:
-                logger.warning(f"群 {group_id} 未绑定推送目标，跳过本次推送")
+                logger.debug(f"群 {group_id} 未绑定推送目标，跳过本次推送")
                 continue
             await msg.send(target=target)
             if push_interval > 0:
                 await asyncio.sleep(push_interval)
+        except ActionFailed as exc:
+            info = getattr(exc, "info", None)
+            detail = f", target={target_label}" if target_label else ""
+            logger.warning(
+                f"群 {group_id} 推送失败{detail}, kind={kind}, info={info!r}"
+            )
         except Exception:
             logger.exception(f"推送消息到群 {group_id} 失败")
 
@@ -291,12 +294,6 @@ async def check_dynamics() -> None:
     if not targets:
         return
 
-    try:
-        accessible_group_ids_by_self_id = await get_accessible_group_ids_by_self_id()
-    except Exception:
-        logger.exception("读取 OneBot11 群列表失败，本轮将跳过失效群检查")
-        accessible_group_ids_by_self_id = {}
-
     for target in targets:
         try:
             last_dynamic_ts = coerce_int(target.last_dynamic_ts)
@@ -345,7 +342,7 @@ async def check_dynamics() -> None:
                 await _send_to_groups(
                     group_ids,
                     rendered_msg,
-                    accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
+                    target_label=f"{target.name}({target.uid})",
                 )
 
         except Exception as exc:
@@ -371,12 +368,6 @@ async def check_lives() -> None:
     targets = data_manager.get_all_targets()
     if not targets:
         return
-
-    try:
-        accessible_group_ids_by_self_id = await get_accessible_group_ids_by_self_id()
-    except Exception:
-        logger.exception("读取 OneBot11 群列表失败，本轮将跳过失效群检查")
-        accessible_group_ids_by_self_id = {}
 
     for target in targets:
         if not target.live_room_id:
@@ -414,7 +405,7 @@ async def check_lives() -> None:
                 await _send_to_groups(
                     group_ids,
                     rendered_msg,
-                    accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
+                    target_label=f"{target.name}({target.uid})",
                 )
             elif not is_living and was_living:
                 duration = ""
@@ -433,7 +424,7 @@ async def check_lives() -> None:
                 await _send_to_groups(
                     group_ids,
                     msg,
-                    accessible_group_ids_by_self_id=accessible_group_ids_by_self_id,
+                    target_label=f"{target.name}({target.uid})",
                 )
 
         except Exception as exc:
