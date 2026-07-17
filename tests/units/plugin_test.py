@@ -26,6 +26,78 @@ async def test_help_message_returns_text():
     assert message == USAGE_TEXT
 
 
+@pytest.mark.asyncio
+async def test_group_admin_or_superuser_requires_group(monkeypatch):
+    """测试组合权限即使是超管，也必须在群聊里才允许 sub/unsub。"""
+    from nonebot_plugin_bili_dynamic.handlers.command import _group_admin_or_superuser
+
+    async def fake_group(_bot, _event):
+        return False
+
+    async def fake_superuser(_bot, _event):
+        return True
+
+    async def fake_admin_permission(_bot, _event):
+        return True
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.GROUP",
+        fake_group,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.SUPERUSER",
+        fake_superuser,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.ADMIN",
+        lambda: fake_admin_permission,
+    )
+
+    allowed = await _group_admin_or_superuser(
+        SimpleNamespace(),
+        SimpleNamespace(),
+        SimpleNamespace(),
+    )
+
+    assert allowed is False
+
+
+@pytest.mark.asyncio
+async def test_group_admin_or_superuser_allows_group_admin(monkeypatch):
+    """测试组合权限允许群管理员通过。"""
+    from nonebot_plugin_bili_dynamic.handlers.command import _group_admin_or_superuser
+
+    async def fake_group(_bot, _event):
+        return True
+
+    async def fake_superuser(_bot, _event):
+        return False
+
+    async def fake_admin_permission(_bot, _event):
+        return True
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.GROUP",
+        fake_group,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.SUPERUSER",
+        fake_superuser,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.ADMIN",
+        lambda: fake_admin_permission,
+    )
+
+    allowed = await _group_admin_or_superuser(
+        SimpleNamespace(),
+        SimpleNamespace(),
+        SimpleNamespace(),
+    )
+
+    assert allowed is True
+
+
 def test_bili_command_supports_remaining_aliases():
     """测试保留的命令别名可用，help 不再保留别名。"""
     from nonebot_plugin_bili_dynamic.handlers.command import bili_cmd

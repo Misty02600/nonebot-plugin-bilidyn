@@ -8,11 +8,11 @@ from dataclasses import dataclass, field
 from arclet.alconna import Alconna, Args, Subcommand
 from nonebot import logger
 from nonebot.adapters import Bot, Event
+from nonebot.permission import SUPERUSER, Permission
 from nonebot_plugin_alconna import Query, on_alconna
 from nonebot_plugin_alconna.uniseg import UniMessage, get_target
-from nonebot_plugin_uninfo import Session, UniSession
+from nonebot_plugin_uninfo import ADMIN, GROUP, Session, UniSession
 
-from ..config import SUPERUSERS
 from ..core.data_models import (
     CredentialData,
     TargetState,
@@ -78,23 +78,39 @@ bili_cmd = on_alconna(
         ),
         Subcommand("help", help_text="查看帮助文本"),
     ),
-    block=True,
+    block=False,
     auto_send_output=True,
 )
 
 
-def _is_superuser(event: Event) -> bool:
-    return event.get_user_id() in SUPERUSERS
+async def _group_admin_or_superuser(
+    bot: Bot,
+    event: Event,
+    session: Session | None = UniSession(),
+) -> bool:
+    if not await GROUP(bot, event) or session is None:
+        return False
+    return await SUPERUSER(bot, event) or await ADMIN()(bot, event)
 
 
-def _is_group_manager(session: Session, event: Event) -> bool:
-    if _is_superuser(event):
-        return True
-    if session.scene.is_private:
-        return False
-    if not session.member or not session.member.role:
-        return False
-    return session.member.role.id in {"ADMINISTRATOR", "OWNER"}
+GROUP_ADMIN_OR_SUPERUSER = Permission(_group_admin_or_superuser)
+
+bili_main_cmd = bili_cmd.dispatch("$main", block=True)
+bili_help_cmd = bili_cmd.dispatch("help", block=True)
+bili_new_cmd = bili_cmd.dispatch("new", block=True)
+bili_list_cmd = bili_cmd.dispatch("list", permission=GROUP, block=True)
+bili_login_cmd = bili_cmd.dispatch("login", permission=SUPERUSER, block=True)
+bili_clear_cmd = bili_cmd.dispatch("clear", permission=SUPERUSER, block=True)
+bili_sub_cmd = bili_cmd.dispatch(
+    "sub",
+    permission=GROUP_ADMIN_OR_SUPERUSER,
+    block=True,
+)
+bili_unsub_cmd = bili_cmd.dispatch(
+    "unsub",
+    permission=GROUP_ADMIN_OR_SUPERUSER,
+    block=True,
+)
 
 
 def _resolve_group_id(session: Session) -> str | None:
@@ -355,20 +371,18 @@ def _bind_current_group_target(session: Session, event: Event, bot: Bot) -> str 
     return group_id
 
 
-@bili_cmd.assign("$main")
+@bili_main_cmd.handle()
 async def handle_help() -> None:
-    await bili_cmd.finish(await _help_message())
+    await bili_main_cmd.finish(await _help_message())
 
 
-@bili_cmd.assign("help")
+@bili_help_cmd.handle()
 async def handle_help_subcommand() -> None:
-    await bili_cmd.finish(await _help_message())
+    await bili_help_cmd.finish(await _help_message())
 
 
-@bili_cmd.assign("login")
+@bili_login_cmd.handle()
 async def handle_login(bot: Bot, event: Event) -> None:
-    if not _is_superuser(event):
-        await bili_cmd.finish("只有超管可以执行登录")
     operator_id = event.get_user_id()
     image = await start_qr_login(operator_id)
     await (
@@ -378,10 +392,10 @@ async def handle_login(bot: Bot, event: Event) -> None:
     if credential is not None:
         data_manager.save_credential_data(credential)
         reset_login_invalid_notify_state()
-    await bili_cmd.finish(message)
+    await bili_login_cmd.finish(message)
 
 
-@bili_cmd.assign("new")
+@bili_new_cmd.handle()
 async def handle_new_dynamic(
     uid: Query[str] = Query("new.uid", ""),
     count: Query[int] = Query("new.count", 1),
@@ -397,53 +411,48 @@ async def handle_new_dynamic(
         if is_login_invalid_error(exc):
             await notify_login_invalid_once()
             logger.warning("主动获取最新动态时发现 B 站登录已失效")
-            await bili_cmd.finish(_LOGIN_INVALID_FINISH_MESSAGE)
+            await bili_new_cmd.finish(_LOGIN_INVALID_FINISH_MESSAGE)
         logger.exception("主动获取最新动态失败")
-        await bili_cmd.finish("获取动态失败，请检查 UID 或登录状态")
+        await bili_new_cmd.finish("获取动态失败，请检查 UID 或登录状态")
 
     if not messages:
-        await bili_cmd.finish("未找到动态")
+        await bili_new_cmd.finish("未找到动态")
 
     for msg in messages:
         await msg.send()
-    await bili_cmd.finish()
+    await bili_new_cmd.finish()
 
 
-@bili_cmd.assign("list")
+@bili_list_cmd.handle()
 async def handle_list(
     bot: Bot,
     event: Event,
     session: Session = UniSession(),
 ) -> None:
     group_id = _bind_current_group_target(session, event, bot)
-    if group_id is None:
-        await bili_cmd.finish("订阅列表仅支持群聊中使用")
-    await bili_cmd.finish(_format_group_subs(group_id))
+    assert group_id is not None
+    await bili_list_cmd.finish(_format_group_subs(group_id))
 
 
-@bili_cmd.assign("clear")
+@bili_clear_cmd.handle()
 async def handle_clear(
-    event: Event,
     confirm: Query[str] = Query("clear.confirm", ""),
 ) -> None:
-    if not _is_superuser(event):
-        await bili_cmd.finish("只有超管可以清理失效群推送配置")
-
     report = await scan_stale_group_ids(force_refresh=True)
     if report.checkable_group_ids and not report.available_self_ids:
-        await bili_cmd.finish("当前没有可用的群场景检查能力，无法确认失效群配置")
+        await bili_clear_cmd.finish("当前没有可用的群场景检查能力，无法确认失效群配置")
 
     if not report.stale_group_ids:
         if report.skipped_group_ids:
-            await bili_cmd.finish(
+            await bili_clear_cmd.finish(
                 "未找到失效的群配置\n"
                 f"有 {len(report.skipped_group_ids)} 个群因未绑定群聊推送目标、"
                 "当前适配器暂不支持非侵入式检查，或对应 Bot 当前未在线，本次未检查"
             )
-        await bili_cmd.finish("未找到失效的群配置")
+        await bili_clear_cmd.finish("未找到失效的群配置")
 
     if not _is_confirm_text(confirm.result):
-        await bili_cmd.finish(
+        await bili_clear_cmd.finish(
             _format_clear_preview(report.stale_group_ids, report.skipped_group_ids)
         )
 
@@ -454,10 +463,10 @@ async def handle_clear(
     ]
     if report.skipped_group_ids:
         lines.append(f"另有 {len(report.skipped_group_ids)} 个群未检查，原因同预览提示")
-    await bili_cmd.finish("\n".join(lines))
+    await bili_clear_cmd.finish("\n".join(lines))
 
 
-@bili_cmd.assign("sub")
+@bili_sub_cmd.handle()
 async def handle_sub(
     bot: Bot,
     event: Event,
@@ -465,10 +474,7 @@ async def handle_sub(
     session: Session = UniSession(),
 ) -> None:
     group_id = _bind_current_group_target(session, event, bot)
-    if group_id is None:
-        await bili_cmd.finish("订阅命令仅支持群聊中使用")
-    if not _is_group_manager(session, event):
-        await bili_cmd.finish("只有群管理员、群主或超管可以管理订阅")
+    assert group_id is not None
     try:
         target = await _fetch_target_state(uid.result)
         added = data_manager.add_group_subscription(group_id, target)
@@ -476,16 +482,16 @@ async def handle_sub(
         if is_login_invalid_error(exc):
             await notify_login_invalid_once()
             logger.warning("群订阅时发现 B 站登录已失效")
-            await bili_cmd.finish(_LOGIN_INVALID_FINISH_MESSAGE)
+            await bili_sub_cmd.finish(_LOGIN_INVALID_FINISH_MESSAGE)
         logger.exception("群订阅失败")
-        await bili_cmd.finish("订阅失败，请检查 UID 或登录状态")
+        await bili_sub_cmd.finish("订阅失败，请检查 UID 或登录状态")
 
     if added:
-        await bili_cmd.finish(f"已订阅 {target.name}({target.uid})")
-    await bili_cmd.finish(f"本群已经订阅过 {uid.result}")
+        await bili_sub_cmd.finish(f"已订阅 {target.name}({target.uid})")
+    await bili_sub_cmd.finish(f"本群已经订阅过 {uid.result}")
 
 
-@bili_cmd.assign("unsub")
+@bili_unsub_cmd.handle()
 async def handle_unsub(
     bot: Bot,
     event: Event,
@@ -493,12 +499,9 @@ async def handle_unsub(
     session: Session = UniSession(),
 ) -> None:
     group_id = _bind_current_group_target(session, event, bot)
-    if group_id is None:
-        await bili_cmd.finish("订阅命令仅支持群聊中使用")
-    if not _is_group_manager(session, event):
-        await bili_cmd.finish("只有群管理员、群主或超管可以管理订阅")
+    assert group_id is not None
     resolved_uid = await _resolve_uid_input_or_finish(uid.result, group_id=group_id)
 
     if data_manager.remove_group_subscription(group_id, resolved_uid):
-        await bili_cmd.finish(f"已取消订阅 {resolved_uid}")
-    await bili_cmd.finish(f"本群未订阅 {resolved_uid}")
+        await bili_unsub_cmd.finish(f"已取消订阅 {resolved_uid}")
+    await bili_unsub_cmd.finish(f"本群未订阅 {resolved_uid}")
