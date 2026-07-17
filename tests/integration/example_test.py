@@ -51,7 +51,7 @@ def _create_group_event(message: str, group_id: int = 10001) -> GroupMessageEven
 
 @pytest.mark.asyncio
 async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
-    """测试插件启动时会先校验凭据、刷新动态基线，再注册调度任务。"""
+    """测试插件启动时会先校验凭据、补全目标状态，再注册调度任务。"""
     import nonebot_plugin_bili_dynamic as plugin
 
     calls: list[str] = []
@@ -63,6 +63,9 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     async def fake_refresh_dynamic_baselines_on_startup(credential):
         calls.append(f"baseline:{credential}")
 
+    async def fake_refresh_live_room_ids_on_startup(credential):
+        calls.append(f"live-rooms:{credential}")
+
     def fake_setup_scheduler() -> None:
         calls.append("scheduler")
 
@@ -72,11 +75,21 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
         "refresh_dynamic_baselines_on_startup",
         fake_refresh_dynamic_baselines_on_startup,
     )
+    monkeypatch.setattr(
+        plugin,
+        "refresh_live_room_ids_on_startup",
+        fake_refresh_live_room_ids_on_startup,
+    )
     monkeypatch.setattr(plugin, "setup_scheduler", fake_setup_scheduler)
 
     await plugin._startup()
 
-    assert calls == ["credential", "baseline:credential", "scheduler"]
+    assert calls == [
+        "credential",
+        "live-rooms:credential",
+        "baseline:credential",
+        "scheduler",
+    ]
 
 
 @pytest.mark.asyncio

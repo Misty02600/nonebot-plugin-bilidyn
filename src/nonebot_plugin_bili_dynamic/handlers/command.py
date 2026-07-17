@@ -17,9 +17,12 @@ from ..core.data_models import (
     CredentialData,
     TargetState,
     coerce_int,
-    coerce_optional_int,
 )
-from ..core.profile import extract_profile_from_user_info, format_profile_summary
+from ..core.profile import (
+    extract_live_room_id_from_user_info,
+    extract_profile_from_user_info,
+    format_profile_summary,
+)
 from ..infra.auth import (
     get_credential,
     is_login_invalid_error,
@@ -30,7 +33,6 @@ from ..infra.bili_client import (
     QrCodeLoginEvents,
     get_user_dynamics_new,
     get_user_info,
-    get_user_live_info,
 )
 from ..infra.data_manager import data_manager
 from ..infra.qr_login import cancel_qr_login, poll_qr_login, start_qr_login
@@ -234,18 +236,7 @@ async def _fetch_target_state(uid: int) -> TargetState:
     info = await get_user_info(uid, credential)
     reset_login_invalid_notify_state()
     profile = extract_profile_from_user_info(info)
-
-    live_room_id: int | None = None
-    try:
-        live_info = await get_user_live_info(uid, credential)
-        room_info = live_info.get("live_room", {})
-        if room_info:
-            live_room_id = coerce_optional_int(room_info.get("roomid"))
-        reset_login_invalid_notify_state()
-    except Exception as exc:
-        if is_login_invalid_error(exc):
-            raise
-        logger.exception("获取直播间信息失败")
+    live_room_id = extract_live_room_id_from_user_info(info)
 
     last_dynamic_ts = 0
     try:

@@ -878,6 +878,53 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refresh_live_room_ids_on_startup_backfills_missing_ids(monkeypatch):
+    """测试启动时仅为缺少直播间 ID 的历史订阅补全数据。"""
+    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
+    from nonebot_plugin_bili_dynamic.runtime.scheduler import (
+        refresh_live_room_ids_on_startup,
+    )
+
+    missing = TargetState(uid=1, name="缺少直播间")
+    complete = TargetState(uid=2, name="已有直播间", live_room_id=200)
+    requested_uids: list[int] = []
+    update_calls: list[tuple[int, int]] = []
+
+    async def fake_get_user_info(uid: int, credential):
+        assert credential == "credential"
+        requested_uids.append(uid)
+        return {"live_room": {"roomid": "3659965"}}
+
+    async def fake_sleep(*_args, **_kwargs):
+        return None
+
+    def fake_update_target(uid: int, **kwargs):
+        update_calls.append((uid, kwargs["live_room_id"]))
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
+        lambda: [missing, complete],
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
+        fake_update_target,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_info",
+        fake_get_user_info,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        fake_sleep,
+    )
+
+    await refresh_live_room_ids_on_startup("credential")
+
+    assert requested_uids == [1]
+    assert update_calls == [(1, 3659965)]
+
+
+@pytest.mark.asyncio
 async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
     monkeypatch,
 ):
@@ -1095,6 +1142,7 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
 def test_extract_profile_from_user_info():
     """测试从用户详情中提取原插件风格的资料字段。"""
     from nonebot_plugin_bili_dynamic.core.profile import (
+        extract_live_room_id_from_user_info,
         extract_profile_from_user_info,
         format_profile_summary,
     )
@@ -1113,6 +1161,7 @@ def test_extract_profile_from_user_info():
         },
         "nameplate": {"name": "百舰", "image": "https://example.com/nameplate.png"},
         "fans_medal": {"medal": {"medal_name": "猫芒", "level": 7}},
+        "live_room": {"roomid": "3659965"},
     }
 
     profile = extract_profile_from_user_info(info)
@@ -1127,6 +1176,8 @@ def test_extract_profile_from_user_info():
     assert profile.decorate_fan_text == "NO.42"
     assert profile.decorate_fan_color == "65450"
     assert profile.fans_medal_name == "猫芒"
+    assert extract_live_room_id_from_user_info(info) == 3659965
+    assert extract_live_room_id_from_user_info({"live_room": {"roomid": 0}}) is None
     assert "挂件:周年挂件" in format_profile_summary(target)
     assert "装扮:粉丝套装 #NO.42" in format_profile_summary(target)
     assert "粉丝牌:猫芒 Lv.7" in format_profile_summary(target)
@@ -1289,8 +1340,52 @@ async def test_build_live_push_message_uses_one_msg_style(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
+    """测试订阅初始化直接复用用户详情中的直播间信息。"""
+    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_target_state
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
+        lambda: "credential",
+    )
+
+    async def fake_get_user_info(uid: int, credential):
+        assert uid == 12345
+        assert credential == "credential"
+        return {
+            "name": "测试UP",
+            "live_room": {"roomid": "3659965"},
+        }
+
+    async def fake_get_user_dynamics_new(
+        uid: int,
+        credential,
+        *,
+        offset: str = "",
+    ):
+        assert uid == 12345
+        assert credential == "credential"
+        assert offset == ""
+        return {"items": []}
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.get_user_info",
+        fake_get_user_info,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
+    )
+
+    target = await _fetch_target_state(12345)
+
+    assert target.name == "测试UP"
+    assert target.live_room_id == 3659965
+
+
+@pytest.mark.asyncio
 async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
-    """测试订阅初始化时不会吞掉登录失效异常。"""
+    """测试订阅初始化时不会吞掉用户详情接口的登录失效异常。"""
     from bilibili_api.exceptions import ResponseCodeException
 
     from nonebot_plugin_bili_dynamic.handlers.command import _fetch_target_state
@@ -1299,17 +1394,13 @@ async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
         "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
         lambda: "credential",
     )
+
     async def fake_get_user_info(uid: int, credential):
-        return {"name": "测试UP"}
+        raise ResponseCodeException(-101, "expired", {})
+
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.handlers.command.get_user_info",
         fake_get_user_info,
-    )
-    async def fake_get_user_live_info(uid: int, credential):
-        raise ResponseCodeException(-101, "expired", {})
-    monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_user_live_info",
-        fake_get_user_live_info,
     )
 
     with pytest.raises(ResponseCodeException):

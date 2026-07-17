@@ -65,6 +65,20 @@ def extract_profile_from_user_info(info: Mapping[str, Any]) -> ProfileDetails:
     )
 
 
+def extract_live_room_id_from_user_info(info: Mapping[str, Any]) -> int | None:
+    """从用户详情接口提取直播间 ID。
+
+    Args:
+        info: bilibili-api 返回的用户详情字典。
+
+    Returns:
+        int | None: 有效直播间 ID；用户没有直播间或字段无效时返回 None。
+    """
+    live_room = _as_mapping(info.get("live_room"))
+    live_room_id = _to_optional_int(live_room.get("roomid"))
+    return live_room_id if live_room_id is not None and live_room_id > 0 else None
+
+
 def extract_profile_from_author(author: Mapping[str, Any]) -> ProfileDetails:
     """从动态作者模块提取展示相关字段。
 

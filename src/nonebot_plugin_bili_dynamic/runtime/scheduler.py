@@ -20,6 +20,7 @@ from ..core.data_models import (
 )
 from ..core.profile import (
     apply_profile_updates,
+    extract_live_room_id_from_user_info,
     extract_profile_from_author,
     format_profile_summary,
 )
@@ -29,7 +30,11 @@ from ..infra.auth import (
     notify_login_invalid_once,
     reset_login_invalid_notify_state,
 )
-from ..infra.bili_client import get_live_room_info, get_user_dynamics_new
+from ..infra.bili_client import (
+    get_live_room_info,
+    get_user_dynamics_new,
+    get_user_info,
+)
 from ..infra.data_manager import data_manager
 from ..render import render_dynamic_card, render_live_card
 
@@ -181,8 +186,10 @@ async def build_dynamic_push_message(
     )
     try:
         image_bytes = await render_dynamic_card(item, target)
-        return UniMessage(Image(raw=image_bytes)) + "\n" + _format_dynamic_push_msg(
-            item, target_name
+        return (
+            UniMessage(Image(raw=image_bytes))
+            + "\n"
+            + _format_dynamic_push_msg(item, target_name)
         )
     except Exception:
         logger.debug("动态图片渲染失败，回退到文本", exc_info=True)
@@ -199,8 +206,10 @@ async def build_live_push_message(
     """构建原插件默认风格的直播开播消息。"""
     try:
         image_bytes = await render_live_card(target, title, room_id, cover, area_name)
-        return UniMessage(Image(raw=image_bytes)) + "\n" + _format_live_push_msg(
-            target.name, room_id
+        return (
+            UniMessage(Image(raw=image_bytes))
+            + "\n"
+            + _format_live_push_msg(target.name, room_id)
         )
     except Exception:
         logger.debug("直播图片渲染失败，回退到文本", exc_info=True)
@@ -251,6 +260,34 @@ async def _send_to_groups(
 # ============ 动态检测任务 ============
 
 
+async def refresh_live_room_ids_on_startup(credential=None) -> None:
+    """启动时为缺少直播间 ID 的历史订阅补全数据。"""
+    targets = [
+        target for target in data_manager.get_all_targets() if not target.live_room_id
+    ]
+
+    for target in targets:
+        try:
+            info = await get_user_info(target.uid, credential)
+            reset_login_invalid_notify_state()
+            live_room_id = extract_live_room_id_from_user_info(info)
+            if live_room_id is None:
+                logger.debug(f"{target.name}({target.uid}) 没有可用的直播间")
+            else:
+                data_manager.update_target(target.uid, live_room_id=live_room_id)
+                logger.info(
+                    f"启动时已补全 {target.name}({target.uid}) 的直播间 ID: "
+                    f"{live_room_id}"
+                )
+        except Exception as exc:
+            if is_login_invalid_error(exc):
+                logger.warning("启动补全直播间信息时发现 B 站登录已失效，跳过本轮补全")
+                return
+            logger.exception(f"启动补全 {target.name}({target.uid}) 直播间信息失败")
+
+        await asyncio.sleep(1)
+
+
 async def refresh_dynamic_baselines_on_startup(credential=None) -> None:
     """启动时刷新动态基线，避免补发停机期间的历史动态。"""
     targets = data_manager.get_all_targets()
@@ -280,7 +317,9 @@ async def refresh_dynamic_baselines_on_startup(credential=None) -> None:
             )
         except Exception as exc:
             if is_login_invalid_error(exc):
-                logger.warning("启动刷新动态基线时发现 B 站登录已失效，跳过本轮基线刷新")
+                logger.warning(
+                    "启动刷新动态基线时发现 B 站登录已失效，跳过本轮基线刷新"
+                )
                 return
             logger.exception(f"启动刷新 {target.name}({target.uid}) 动态基线失败")
 

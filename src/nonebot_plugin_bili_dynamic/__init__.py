@@ -15,11 +15,15 @@ USAGE_TEXT = (
 )
 
 from .config import Config
-from .runtime.scheduler import refresh_dynamic_baselines_on_startup, setup_scheduler
-from .infra.auth import ensure_credential_valid
 from .handlers import command as command
+from .infra.auth import ensure_credential_valid
+from .runtime.scheduler import (
+    refresh_dynamic_baselines_on_startup,
+    refresh_live_room_ids_on_startup,
+    setup_scheduler,
+)
 
-__all__ = ("__plugin_meta__", "USAGE_TEXT", "command")
+__all__ = ("USAGE_TEXT", "__plugin_meta__", "command")
 
 __plugin_meta__ = PluginMetadata(
     name="B站动态订阅",
@@ -40,6 +44,7 @@ driver = get_driver()
 @driver.on_startup
 async def _startup():
     credential = await ensure_credential_valid()
+    await refresh_live_room_ids_on_startup(credential)
     await refresh_dynamic_baselines_on_startup(credential)
     setup_scheduler()
     logger.info("B站动态订阅插件已启动")
