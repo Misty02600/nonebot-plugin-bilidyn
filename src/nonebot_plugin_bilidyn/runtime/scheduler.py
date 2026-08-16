@@ -54,6 +54,13 @@ _DYNAMIC_TYPE_TEXT: dict[str, str] = {
     "DYNAMIC_TYPE_NONE": "已删除",
 }
 
+_LIVE_DYNAMIC_TYPES = frozenset(
+    {
+        "DYNAMIC_TYPE_LIVE",
+        "DYNAMIC_TYPE_LIVE_RCMD",
+    }
+)
+
 
 def format_dynamic_message(item: dict, target_name: str) -> str:
     """格式化动态消息为推送文本。
@@ -375,14 +382,20 @@ async def check_dynamics() -> None:
                 apply_profile_updates(target, profile)
                 data_manager.apply_target_profile(target.uid, profile)
 
-            group_ids = data_manager.get_group_ids_by_target(target.uid)
-            for item in reversed(new_items):
-                rendered_msg = await _render_or_format(item, target)
-                await _send_to_groups(
-                    group_ids,
-                    rendered_msg,
-                    target_label=f"{target.name}({target.uid})",
-                )
+            push_items = [
+                item
+                for item in new_items
+                if item.get("type") not in _LIVE_DYNAMIC_TYPES
+            ]
+            if push_items:
+                group_ids = data_manager.get_group_ids_by_target(target.uid)
+                for item in reversed(push_items):
+                    rendered_msg = await _render_or_format(item, target)
+                    await _send_to_groups(
+                        group_ids,
+                        rendered_msg,
+                        target_label=f"{target.name}({target.uid})",
+                    )
 
         except Exception as exc:
             if is_login_invalid_error(exc):

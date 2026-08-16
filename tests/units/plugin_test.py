@@ -868,6 +868,97 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
     assert send_calls == [(["10001", "10002"], "测试UP(1)")]
 
 
+@pytest.mark.parametrize(
+    "dynamic_type",
+    ["DYNAMIC_TYPE_LIVE", "DYNAMIC_TYPE_LIVE_RCMD"],
+)
+@pytest.mark.asyncio
+async def test_check_dynamics_filters_live_dynamics_and_advances_baseline(
+    monkeypatch,
+    dynamic_type: str,
+):
+    """测试直播类动态只推进基线，不与独立直播通知重复发送。"""
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.runtime.scheduler import check_dynamics
+
+    target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
+    update_calls: list[tuple[int, int]] = []
+
+    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
+        assert uid == 1
+        assert credential == "credential"
+        assert offset == ""
+        return {
+            "items": [
+                {
+                    "type": dynamic_type,
+                    "id_str": "111",
+                    "modules": {
+                        "module_author": {
+                            "mid": 1,
+                            "name": "测试UP",
+                            "pub_ts": 2,
+                        },
+                        "module_dynamic": {},
+                    },
+                }
+            ]
+        }
+
+    def fake_update_target(uid: int, **kwargs):
+        update_calls.append((uid, kwargs["last_dynamic_ts"]))
+
+    async def fail_render(*_args, **_kwargs):
+        pytest.fail("直播类动态不应进入渲染")
+
+    async def fail_send(*_args, **_kwargs):
+        pytest.fail("直播类动态不应发送")
+
+    async def fake_sleep(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_credential",
+        lambda: "credential",
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
+        lambda: [target],
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_user_dynamics_new",
+        fake_get_user_dynamics_new,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.update_target",
+        fake_update_target,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.apply_target_profile",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_group_ids_by_target",
+        lambda _uid: pytest.fail("没有可推送动态时不应查询群列表"),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler._render_or_format",
+        fail_render,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler._send_to_groups",
+        fail_send,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
+        fake_sleep,
+    )
+
+    await check_dynamics()
+
+    assert update_calls == [(1, 2)]
+
+
 @pytest.mark.asyncio
 async def test_refresh_live_room_ids_on_startup_backfills_missing_ids(monkeypatch):
     """测试启动时仅为缺少直播间 ID 的历史订阅补全数据。"""
