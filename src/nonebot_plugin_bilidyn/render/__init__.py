@@ -30,7 +30,7 @@ require("nonebot_plugin_htmlrender")
 from nonebot_plugin_htmlrender import template_to_pic  # type: ignore[import-untyped]
 
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
-_CACHE_DIR = store.get_cache_dir("nonebot_plugin_bili_dynamic")
+_CACHE_DIR = store.get_cache_dir("nonebot_plugin_bilidyn")
 _DEFAULT_THEME_COLOR = "#d3edfa"
 _DEFAULT_FOOTER_ALIGN = "left"
 _DYNAMIC_ORNAMENT_MODE = "FanCard"

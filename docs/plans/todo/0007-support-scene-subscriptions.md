@@ -12,10 +12,10 @@
 
 ## 当前设计与缺口
 
-- [`core/data_models.py`](../../../src/nonebot_plugin_bili_dynamic/core/data_models.py) 使用 `GroupConfig` 表达订阅归属。
-- [`infra/data_manager.py`](../../../src/nonebot_plugin_bili_dynamic/infra/data_manager.py) 按 `groups/<group_id>.json` 保存配置。
-- [`handlers/command.py`](../../../src/nonebot_plugin_bili_dynamic/handlers/command.py) 的权限、名称解析和提示文案假设当前会话是群聊。
-- [`runtime/scheduler.py`](../../../src/nonebot_plugin_bili_dynamic/runtime/scheduler.py) 已按保存的 `Target` 直接发送，可延续到场景模型。
+- [`core/data_models.py`](../../../src/nonebot_plugin_bilidyn/core/data_models.py) 使用 `GroupConfig` 表达订阅归属。
+- [`infra/data_manager.py`](../../../src/nonebot_plugin_bilidyn/infra/data_manager.py) 按 `groups/<group_id>.json` 保存配置。
+- [`handlers/command.py`](../../../src/nonebot_plugin_bilidyn/handlers/command.py) 的权限、名称解析和提示文案假设当前会话是群聊。
+- [`runtime/scheduler.py`](../../../src/nonebot_plugin_bilidyn/runtime/scheduler.py) 已按保存的 `Target` 直接发送，可延续到场景模型。
 
 只放开框架的 `GUILD` 权限会同时接纳 guild 根节点和真正可发消息的 channel，却不会解决存储主键、订阅所有权和清理语义，因此不是完整方案。
 

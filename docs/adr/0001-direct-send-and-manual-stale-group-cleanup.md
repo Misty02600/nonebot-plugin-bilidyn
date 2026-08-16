@@ -45,8 +45,8 @@
 
 - 实施情况：已落实。
 - 提交：`0e491bcb6252d750dc940297c9ab18de43445504`（2026-04-13）。
-- 自动推送实现：[`runtime/scheduler.py`](../../src/nonebot_plugin_bili_dynamic/runtime/scheduler.py) 中的 `check_dynamics`、`check_lives` 和 `_send_to_groups`。
-- 人工治理实现：[`runtime/group_runtime.py`](../../src/nonebot_plugin_bili_dynamic/runtime/group_runtime.py) 中的 `scan_stale_group_ids`、`cleanup_stale_groups`，以及 [`handlers/command.py`](../../src/nonebot_plugin_bili_dynamic/handlers/command.py) 中的 `handle_clear`。
+- 自动推送实现：[`runtime/scheduler.py`](../../src/nonebot_plugin_bilidyn/runtime/scheduler.py) 中的 `check_dynamics`、`check_lives` 和 `_send_to_groups`。
+- 人工治理实现：[`runtime/group_runtime.py`](../../src/nonebot_plugin_bilidyn/runtime/group_runtime.py) 中的 `scan_stale_group_ids`、`cleanup_stale_groups`，以及 [`handlers/command.py`](../../src/nonebot_plugin_bilidyn/handlers/command.py) 中的 `handle_clear`。
 - 验证证据：[`tests/units/plugin_test.py`](../../tests/units/plugin_test.py) 中的 `test_check_dynamics_sends_directly_by_config`、`test_send_to_groups_warns_on_action_failed` 和群场景扫描测试。
 
 ## 相关文档

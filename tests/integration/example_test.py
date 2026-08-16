@@ -52,7 +52,7 @@ def _create_group_event(message: str, group_id: int = 10001) -> GroupMessageEven
 @pytest.mark.asyncio
 async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     """测试插件启动时会先校验凭据、补全目标状态，再注册调度任务。"""
-    import nonebot_plugin_bili_dynamic as plugin
+    import nonebot_plugin_bilidyn as plugin
 
     calls: list[str] = []
 
@@ -95,7 +95,7 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
 @pytest.mark.asyncio
 async def test_bili_help_command_with_nonebug(app: App):
     """测试 bili 空参数时返回帮助文本。"""
-    from nonebot_plugin_bili_dynamic import USAGE_TEXT, command
+    from nonebot_plugin_bilidyn import USAGE_TEXT, command
 
     async with app.test_matcher([command.bili_cmd, command.bili_main_cmd]) as ctx:
         adapter = ctx.create_adapter(base=OneBotV11Adapter)

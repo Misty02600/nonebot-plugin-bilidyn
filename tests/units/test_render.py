@@ -21,18 +21,18 @@ def _install_fake_downloaders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
         return [await fake_download_image(url, cache_dir) for url in urls]
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.render.download_image",
+        "nonebot_plugin_bilidyn.render.download_image",
         fake_download_image,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.render.download_images",
+        "nonebot_plugin_bilidyn.render.download_images",
         fake_download_images,
     )
 
 
 @pytest.mark.asyncio
 async def test_build_card_parses_opus_and_rich_text(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.render import _build_card
+    from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -99,7 +99,7 @@ async def test_build_card_parses_opus_and_rich_text(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_build_card_places_repost_before_additional(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.render import _build_card
+    from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -171,7 +171,7 @@ async def test_build_card_places_repost_before_additional(monkeypatch, tmp_path)
 
 @pytest.mark.asyncio
 async def test_build_card_parses_live_rcmd_links(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.render import _build_card
+    from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -221,7 +221,7 @@ async def test_build_card_parses_live_rcmd_links(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_build_card_formats_archive_badges_like_mirai(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.render import _build_card
+    from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -264,7 +264,7 @@ async def test_build_card_formats_archive_badges_like_mirai(monkeypatch, tmp_pat
 
 @pytest.mark.asyncio
 async def test_build_card_renders_exclusive_placeholder(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.render import _build_card
+    from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -298,8 +298,8 @@ async def test_build_card_renders_exclusive_placeholder(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_build_author_from_target_includes_nameplate(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.render import _build_author_from_target
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.render import _build_author_from_target
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -330,8 +330,8 @@ async def test_build_author_from_target_includes_nameplate(monkeypatch, tmp_path
 
 @pytest.mark.asyncio
 async def test_build_live_card_uses_mirai_style_header_data(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.render import _build_live_card
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.render import _build_live_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -364,7 +364,7 @@ async def test_build_live_card_uses_mirai_style_header_data(monkeypatch, tmp_pat
 
 @pytest.mark.asyncio
 async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.render import _build_card
+    from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -400,8 +400,8 @@ async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp
 
 @pytest.mark.asyncio
 async def test_build_card_uses_theme_color_for_gradient(monkeypatch, tmp_path):
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.render import _build_card
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
 
@@ -438,7 +438,7 @@ async def test_build_card_uses_theme_color_for_gradient(monkeypatch, tmp_path):
 def test_dynamic_template_keeps_username_descenders_visible():
     template_path = (
         Path("src")
-        / "nonebot_plugin_bili_dynamic"
+        / "nonebot_plugin_bilidyn"
         / "render"
         / "templates"
         / "dynamic_card.html.jinja"

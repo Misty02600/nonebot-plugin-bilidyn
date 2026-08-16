@@ -2,8 +2,8 @@
     <a href="https://v2.nonebot.dev/store">
     <img src="https://github.com/Misty02600/nonebot-plugin-template/releases/download/assets/NoneBotPlugin.png" width="310" alt="logo"></a>
 
-## ✨ nonebot-plugin-bili-dynamic ✨
-[![LICENSE](https://img.shields.io/github/license/Misty02600/nonebot-plugin-bili-dynamic.svg)](./LICENSE)
+## ✨ nonebot-plugin-bilidyn ✨
+[![LICENSE](https://img.shields.io/github/license/Misty02600/nonebot-plugin-bilidyn.svg)](./LICENSE)
 [![python](https://img.shields.io/badge/python-3.11+-blue.svg?logo=python&logoColor=white)](https://www.python.org)
 [![Adapters](https://img.shields.io/badge/Adapters-OneBot%20v11-blue)](#supported-adapters)
 <br/>
@@ -15,7 +15,7 @@
 
 ## 📖 介绍
 
-`nonebot-plugin-bili-dynamic` 是一个 NoneBot2 B 站动态订阅推送插件，支持订阅 UP 主动态、直播开播通知、二维码登录和主动查询最新动态。
+`nonebot-plugin-bilidyn` 是一个 NoneBot2 B 站动态订阅推送插件，支持订阅 UP 主动态、直播开播通知、二维码登录和主动查询最新动态。
 
 插件当前基于 [bilibili-api-python](https://github.com/Nemo2011/bilibili-api) 异步拉取数据，并使用 [nonebot-plugin-localstore](https://github.com/nonebot/plugin-localstore) 管理缓存和持久化数据。
 
@@ -29,13 +29,13 @@
 <summary>使用 nb-cli 安装</summary>
 在 nonebot2 项目的根目录下打开命令行, 输入以下指令即可安装
 
-    nb plugin install nonebot-plugin-bili-dynamic --upgrade
+    nb plugin install nonebot-plugin-bilidyn --upgrade
 使用 **pypi** 源安装
 
-    nb plugin install nonebot-plugin-bili-dynamic --upgrade -i "https://pypi.org/simple"
+    nb plugin install nonebot-plugin-bilidyn --upgrade -i "https://pypi.org/simple"
 使用**清华源**安装
 
-    nb plugin install nonebot-plugin-bili-dynamic --upgrade -i "https://pypi.tuna.tsinghua.edu.cn/simple"
+    nb plugin install nonebot-plugin-bilidyn --upgrade -i "https://pypi.tuna.tsinghua.edu.cn/simple"
 
 
 </details>
@@ -47,32 +47,32 @@
 <details open>
 <summary>uv</summary>
 
-    uv add nonebot-plugin-bili-dynamic
+    uv add nonebot-plugin-bilidyn
 安装仓库 main 分支
 
-    uv add git+https://github.com/Misty02600/nonebot-plugin-bili-dynamic@main
+    uv add git+https://github.com/Misty02600/nonebot-plugin-bilidyn@main
 </details>
 
 <details>
 <summary>pdm</summary>
 
-    pdm add nonebot-plugin-bili-dynamic
+    pdm add nonebot-plugin-bilidyn
 安装仓库 main 分支
 
-    pdm add git+https://github.com/Misty02600/nonebot-plugin-bili-dynamic@main
+    pdm add git+https://github.com/Misty02600/nonebot-plugin-bilidyn@main
 </details>
 <details>
 <summary>poetry</summary>
 
-    poetry add nonebot-plugin-bili-dynamic
+    poetry add nonebot-plugin-bilidyn
 安装仓库 main 分支
 
-    poetry add git+https://github.com/Misty02600/nonebot-plugin-bili-dynamic@main
+    poetry add git+https://github.com/Misty02600/nonebot-plugin-bilidyn@main
 </details>
 
 打开 nonebot2 项目根目录下的 `pyproject.toml` 文件, 在 `[tool.nonebot]` 部分追加写入
 
-    plugins = ["nonebot_plugin_bili_dynamic"]
+    plugins = ["nonebot_plugin_bilidyn"]
 
 </details>
 
@@ -81,13 +81,13 @@
 
 [nbr](https://github.com/fllesser/nbr) 是一个基于 uv 的 nb-cli，可以方便地管理 nonebot2
 
-    nbr plugin install nonebot-plugin-bili-dynamic
+    nbr plugin install nonebot-plugin-bilidyn
 使用 **pypi** 源安装
 
-    nbr plugin install nonebot-plugin-bili-dynamic -i "https://pypi.org/simple"
+    nbr plugin install nonebot-plugin-bilidyn -i "https://pypi.org/simple"
 使用**清华源**安装
 
-    nbr plugin install nonebot-plugin-bili-dynamic -i "https://pypi.tuna.tsinghua.edu.cn/simple"
+    nbr plugin install nonebot-plugin-bilidyn -i "https://pypi.tuna.tsinghua.edu.cn/simple"
 
 </details>
 

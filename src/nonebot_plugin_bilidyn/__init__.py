@@ -30,7 +30,7 @@ __plugin_meta__ = PluginMetadata(
     description="订阅B站UP主动态和直播通知推送",
     usage=USAGE_TEXT,
     type="application",
-    homepage="https://github.com/Misty02600/nonebot-plugin-bili-dynamic",
+    homepage="https://github.com/Misty02600/nonebot-plugin-bilidyn",
     config=Config,
     supported_adapters=inherit_supported_adapters(
         "nonebot_plugin_alconna", "nonebot_plugin_uninfo"

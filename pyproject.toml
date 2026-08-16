@@ -1,5 +1,5 @@
 [project]
-name = "nonebot-plugin-bili-dynamic"
+name = "nonebot-plugin-bilidyn"
 version = "0.2.1"
 description = "NoneBot2 B站动态订阅推送插件"
 readme = "README.md"
@@ -22,9 +22,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Misty02600/nonebot-plugin-bili-dynamic"
-Issues = "https://github.com/Misty02600/nonebot-plugin-bili-dynamic/issues"
-Repository = "https://github.com/Misty02600/nonebot-plugin-bili-dynamic.git"
+Homepage = "https://github.com/Misty02600/nonebot-plugin-bilidyn"
+Issues = "https://github.com/Misty02600/nonebot-plugin-bilidyn/issues"
+Repository = "https://github.com/Misty02600/nonebot-plugin-bilidyn.git"
 
 [dependency-groups]
 dev = [
@@ -51,7 +51,7 @@ type = [
 ]
 
 [tool.nonebot.plugins]
-nonebot-plugin-bili-dynamic = ["nonebot_plugin_bili_dynamic"]
+nonebot-plugin-bilidyn = ["nonebot_plugin_bilidyn"]
 
 [tool.nonebot.adapters]
 nonebot-adapter-onebot = [
@@ -63,4 +63,4 @@ requires = ["uv_build>=0.10.0,<0.12.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "nonebot_plugin_bili_dynamic"
+module-name = "nonebot_plugin_bilidyn"

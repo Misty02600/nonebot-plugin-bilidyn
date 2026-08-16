@@ -8,7 +8,7 @@ from nonebug import App
 @pytest.mark.asyncio
 async def test_plugin_metadata(app: App):
     """测试插件元数据加载是否正常"""
-    from nonebot_plugin_bili_dynamic import __plugin_meta__
+    from nonebot_plugin_bilidyn import __plugin_meta__
 
     assert __plugin_meta__.name == "B站动态订阅"
     assert __plugin_meta__.type == "application"
@@ -17,8 +17,8 @@ async def test_plugin_metadata(app: App):
 @pytest.mark.asyncio
 async def test_help_message_returns_text():
     """测试帮助命令直接返回文本帮助。"""
-    from nonebot_plugin_bili_dynamic import USAGE_TEXT
-    from nonebot_plugin_bili_dynamic.handlers.command import _help_message
+    from nonebot_plugin_bilidyn import USAGE_TEXT
+    from nonebot_plugin_bilidyn.handlers.command import _help_message
 
     message = await _help_message()
 
@@ -29,7 +29,7 @@ async def test_help_message_returns_text():
 @pytest.mark.asyncio
 async def test_group_admin_or_superuser_requires_group(monkeypatch):
     """测试组合权限即使是超管，也必须在群聊里才允许 sub/unsub。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import _group_admin_or_superuser
+    from nonebot_plugin_bilidyn.handlers.command import _group_admin_or_superuser
 
     async def fake_group(_bot, _event):
         return False
@@ -41,15 +41,15 @@ async def test_group_admin_or_superuser_requires_group(monkeypatch):
         return True
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.GROUP",
+        "nonebot_plugin_bilidyn.handlers.command.GROUP",
         fake_group,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.SUPERUSER",
+        "nonebot_plugin_bilidyn.handlers.command.SUPERUSER",
         fake_superuser,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.ADMIN",
+        "nonebot_plugin_bilidyn.handlers.command.ADMIN",
         lambda: fake_admin_permission,
     )
 
@@ -65,7 +65,7 @@ async def test_group_admin_or_superuser_requires_group(monkeypatch):
 @pytest.mark.asyncio
 async def test_group_admin_or_superuser_allows_group_admin(monkeypatch):
     """测试组合权限允许群管理员通过。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import _group_admin_or_superuser
+    from nonebot_plugin_bilidyn.handlers.command import _group_admin_or_superuser
 
     async def fake_group(_bot, _event):
         return True
@@ -77,15 +77,15 @@ async def test_group_admin_or_superuser_allows_group_admin(monkeypatch):
         return True
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.GROUP",
+        "nonebot_plugin_bilidyn.handlers.command.GROUP",
         fake_group,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.SUPERUSER",
+        "nonebot_plugin_bilidyn.handlers.command.SUPERUSER",
         fake_superuser,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.ADMIN",
+        "nonebot_plugin_bilidyn.handlers.command.ADMIN",
         lambda: fake_admin_permission,
     )
 
@@ -100,7 +100,7 @@ async def test_group_admin_or_superuser_allows_group_admin(monkeypatch):
 
 def test_bili_command_supports_remaining_aliases():
     """测试保留的命令别名可用，help 不再保留别名。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import bili_cmd
+    from nonebot_plugin_bilidyn.handlers.command import bili_cmd
 
     command = bili_cmd.command()
 
@@ -129,17 +129,15 @@ def test_bili_command_supports_remaining_aliases():
 
 def test_resolve_group_target_matches_current_group_only(monkeypatch, tmp_path):
     """测试名称匹配只在当前群订阅中进行，不回退到其他群。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.handlers.command import resolve_group_target
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.handlers.command import resolve_group_target
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
     manager.add_group_subscription("10002", TargetState(uid=2, name="隔壁主播"))
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.data_manager", manager
-    )
+    monkeypatch.setattr("nonebot_plugin_bilidyn.handlers.command.data_manager", manager)
 
     matched = resolve_group_target("测试UP", "10001")
     missing = resolve_group_target("隔壁主播", "10001")
@@ -154,17 +152,15 @@ def test_resolve_group_target_returns_candidates_for_ambiguous_names(
     monkeypatch, tmp_path
 ):
     """测试多个接近候选时会返回列表而不是直接自动选中。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.handlers.command import resolve_group_target
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.handlers.command import resolve_group_target
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
     manager.add_group_subscription("10001", TargetState(uid=2, name="测试UP备份"))
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.data_manager", manager
-    )
+    monkeypatch.setattr("nonebot_plugin_bilidyn.handlers.command.data_manager", manager)
 
     result = resolve_group_target("测试UP", "10001")
 
@@ -179,20 +175,20 @@ def test_resolve_group_target_returns_candidates_for_ambiguous_names(
 
 def test_bind_current_group_target_binds_runtime_target(monkeypatch):
     """测试群聊中会同步绑定当前群的推送目标。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import _bind_current_group_target
+    from nonebot_plugin_bilidyn.handlers.command import _bind_current_group_target
 
     bind_calls: list[tuple[str, object]] = []
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command._resolve_group_id",
+        "nonebot_plugin_bilidyn.handlers.command._resolve_group_id",
         lambda session: "10001",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_target",
+        "nonebot_plugin_bilidyn.handlers.command.get_target",
         lambda event, bot: "target",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.data_manager.bind_group_target",
+        "nonebot_plugin_bilidyn.handlers.command.data_manager.bind_group_target",
         lambda group_id, target: bind_calls.append((group_id, target)),
     )
 
@@ -206,10 +202,10 @@ def test_bind_current_group_target_binds_runtime_target(monkeypatch):
 
 def test_bind_current_group_target_returns_none_in_private(monkeypatch):
     """测试私聊中不会绑定群推送目标。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import _bind_current_group_target
+    from nonebot_plugin_bilidyn.handlers.command import _bind_current_group_target
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command._resolve_group_id",
+        "nonebot_plugin_bilidyn.handlers.command._resolve_group_id",
         lambda session: None,
     )
 
@@ -222,11 +218,11 @@ def test_bind_current_group_target_returns_none_in_private(monkeypatch):
 
 def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
     """测试未持久化登录时不会再从插件配置回退。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import CredentialData
-    from nonebot_plugin_bili_dynamic.infra.auth import load_credential_data
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
+    from nonebot_plugin_bilidyn.infra.auth import load_credential_data
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.infra.auth.data_manager.get_credential_data",
+        "nonebot_plugin_bilidyn.infra.auth.data_manager.get_credential_data",
         lambda: CredentialData(),
     )
 
@@ -238,10 +234,10 @@ def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
 
 def test_get_login_notice_superuser_uses_sorted_first(monkeypatch):
     """测试登录失效提醒只会选用排序后的首个超管。"""
-    from nonebot_plugin_bili_dynamic.infra.auth import get_login_notice_superuser
+    from nonebot_plugin_bilidyn.infra.auth import get_login_notice_superuser
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.infra.auth.SUPERUSERS",
+        "nonebot_plugin_bilidyn.infra.auth.SUPERUSERS",
         {"30002", "30001"},
     )
 
@@ -251,7 +247,7 @@ def test_get_login_notice_superuser_uses_sorted_first(monkeypatch):
 @pytest.mark.asyncio
 async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypatch):
     """测试同一轮登录失效只私聊首个超管一次。"""
-    from nonebot_plugin_bili_dynamic.infra.auth import (
+    from nonebot_plugin_bilidyn.infra.auth import (
         notify_login_invalid_once,
         reset_login_invalid_notify_state,
     )
@@ -264,11 +260,11 @@ async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypat
             return {"message_id": 1}
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.infra.auth.SUPERUSERS",
+        "nonebot_plugin_bilidyn.infra.auth.SUPERUSERS",
         {"30002", "30001"},
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.infra.auth._iter_active_onebot11_bots",
+        "nonebot_plugin_bilidyn.infra.auth._iter_active_onebot11_bots",
         lambda: [FakeBot()],
     )
 
@@ -287,8 +283,8 @@ async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypat
 @pytest.mark.asyncio
 async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeypatch):
     """测试启动校验发现凭据失效且不可刷新时会触发提醒。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import CredentialData
-    from nonebot_plugin_bili_dynamic.infra.auth import ensure_credential_valid
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
+    from nonebot_plugin_bilidyn.infra.auth import ensure_credential_valid
 
     notifications: list[str] = []
 
@@ -304,15 +300,15 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
         return True
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.infra.auth.load_credential_data",
+        "nonebot_plugin_bilidyn.infra.auth.load_credential_data",
         lambda: (CredentialData(sessdata="sess"), "stored"),
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.infra.auth.build_credential",
+        "nonebot_plugin_bilidyn.infra.auth.build_credential",
         lambda _data: FakeCredential(),
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.infra.auth.notify_login_invalid_once",
+        "nonebot_plugin_bilidyn.infra.auth.notify_login_invalid_once",
         fake_notify,
     )
 
@@ -327,7 +323,7 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
     """测试二维码登录会在超时后结束并清理会话。"""
     from bilibili_api import login_v2
 
-    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
+    from nonebot_plugin_bilidyn.handlers.command import _wait_for_qr_login_result
 
     cleared: list[str] = []
 
@@ -335,19 +331,19 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
         return login_v2.QrCodeLoginEvents.SCAN, None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.poll_qr_login",
+        "nonebot_plugin_bilidyn.handlers.command.poll_qr_login",
         fake_poll_qr_login,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.cancel_qr_login",
+        "nonebot_plugin_bilidyn.handlers.command.cancel_qr_login",
         lambda user_id: cleared.append(user_id) or True,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command._LOGIN_POLL_INTERVAL_SECONDS",
+        "nonebot_plugin_bilidyn.handlers.command._LOGIN_POLL_INTERVAL_SECONDS",
         0.0,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command._LOGIN_TIMEOUT_SECONDS",
+        "nonebot_plugin_bilidyn.handlers.command._LOGIN_TIMEOUT_SECONDS",
         0.01,
     )
 
@@ -363,8 +359,8 @@ async def test_data_manager_operations(tmp_path):
     """测试 DataManager 的群订阅增删。"""
     from nonebot_plugin_alconna.uniseg import Target
 
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     target = TargetState(
@@ -395,8 +391,8 @@ async def test_data_manager_operations(tmp_path):
 
 def test_data_manager_update_target_coerces_runtime_numeric_fields(tmp_path):
     """测试运行时更新也会收敛字符串数值字段。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.upsert_target(TargetState(uid=12345, name="test_up"))
@@ -422,7 +418,7 @@ def test_serialized_target_from_target_persists_enum_values():
     from nonebot_plugin_alconna.uniseg import Target
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter, SupportScope
 
-    from nonebot_plugin_bili_dynamic.core.data_models import SerializedTarget
+    from nonebot_plugin_bilidyn.core.data_models import SerializedTarget
 
     serialized = SerializedTarget.from_target(
         Target(
@@ -442,8 +438,8 @@ def test_serialized_target_from_target_persists_enum_values():
 
 def test_data_manager_delete_group_removes_group_file_and_unused_target(tmp_path):
     """测试删除群配置时会同时清理无引用的目标状态。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=12345, name="test_up"))
@@ -466,9 +462,9 @@ async def test_scan_stale_group_ids_uses_group_scene_intersection(
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
     from nonebot_plugin_uninfo import Scene, SceneType
 
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
-    from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.runtime.group_runtime import (
         scan_stale_group_ids,
     )
 
@@ -517,15 +513,15 @@ async def test_scan_stale_group_ids_uses_group_scene_intersection(
     fake_interface = SimpleNamespace(fetcher=FakeFetcher())
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.data_manager",
         manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_bots",
+        "nonebot_plugin_bilidyn.runtime.group_runtime._iter_active_bots",
         lambda: [FakeBot()],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.get_interface",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.get_interface",
         lambda bot: fake_interface,
     )
 
@@ -548,9 +544,9 @@ async def test_scan_stale_group_ids_falls_back_to_query_scene(monkeypatch, tmp_p
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
     from nonebot_plugin_uninfo import Scene, SceneType
 
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
-    from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.runtime.group_runtime import (
         scan_stale_group_ids,
     )
 
@@ -598,15 +594,15 @@ async def test_scan_stale_group_ids_falls_back_to_query_scene(monkeypatch, tmp_p
     fake_interface = SimpleNamespace(fetcher=FakeFetcher())
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.data_manager",
         manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_bots",
+        "nonebot_plugin_bilidyn.runtime.group_runtime._iter_active_bots",
         lambda: [FakeBot()],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.get_interface",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.get_interface",
         lambda bot: fake_interface,
     )
 
@@ -629,9 +625,9 @@ async def test_scan_stale_group_ids_skips_groups_without_active_bot(
     from nonebot_plugin_alconna.uniseg import Target
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
 
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
-    from nonebot_plugin_bili_dynamic.runtime.group_runtime import scan_stale_group_ids
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.runtime.group_runtime import scan_stale_group_ids
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
@@ -641,11 +637,11 @@ async def test_scan_stale_group_ids_skips_groups_without_active_bot(
     )
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.data_manager",
         manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime._iter_active_bots",
+        "nonebot_plugin_bilidyn.runtime.group_runtime._iter_active_bots",
         lambda: [],
     )
 
@@ -666,9 +662,9 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
     from nonebot_plugin_alconna.uniseg import Target
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
 
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
-    from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.runtime.group_runtime import (
         split_sendable_and_stale_group_ids,
     )
 
@@ -685,7 +681,7 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
     )
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.data_manager",
         manager,
     )
 
@@ -693,7 +689,7 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
         raise AssertionError("should reuse prefetched mapping")
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.get_accessible_group_ids_by_self_id",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.get_accessible_group_ids_by_self_id",
         fail_if_called,
     )
 
@@ -708,9 +704,9 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
 
 def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tmp_path):
     """测试清理失效群会删除群文件和无引用目标状态。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
-    from nonebot_plugin_bili_dynamic.runtime.group_runtime import cleanup_stale_groups
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.runtime.group_runtime import cleanup_stale_groups
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
@@ -718,7 +714,7 @@ def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tm
     manager.add_group_subscription("10002", TargetState(uid=2, name="B"))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.group_runtime.data_manager",
+        "nonebot_plugin_bilidyn.runtime.group_runtime.data_manager",
         manager,
     )
 
@@ -737,7 +733,7 @@ async def test_send_to_groups_warns_on_action_failed(monkeypatch):
     from nonebot.adapters.onebot.v11.exception import ActionFailed
     from nonebot_plugin_alconna.uniseg import UniMessage
 
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import _send_to_groups
+    from nonebot_plugin_bilidyn.runtime.scheduler import _send_to_groups
 
     warnings: list[str] = []
     exceptions: list[str] = []
@@ -754,23 +750,23 @@ async def test_send_to_groups_warns_on_action_failed(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_group_target",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_group_target",
         lambda group_id: SimpleNamespace(id=group_id),
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.UniMessage.send",
+        "nonebot_plugin_bilidyn.runtime.scheduler.UniMessage.send",
         fake_send,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.logger.warning",
+        "nonebot_plugin_bilidyn.runtime.scheduler.logger.warning",
         lambda message: warnings.append(message),
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.logger.exception",
+        "nonebot_plugin_bilidyn.runtime.scheduler.logger.exception",
         lambda message: exceptions.append(message),
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -791,8 +787,8 @@ async def test_send_to_groups_warns_on_action_failed(monkeypatch):
 @pytest.mark.asyncio
 async def test_check_dynamics_sends_directly_by_config(monkeypatch):
     """测试动态轮询按配置直接发送，不再预取群列表。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import check_dynamics
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.runtime.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
     send_calls: list[tuple[list[str], str | None]] = []
@@ -831,39 +827,39 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_credential",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_user_dynamics_new",
         fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.update_target",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.apply_target_profile",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.apply_target_profile",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_group_ids_by_target",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_group_ids_by_target",
         lambda uid: ["10001", "10002"] if uid == 1 else [],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler._render_or_format",
+        "nonebot_plugin_bilidyn.runtime.scheduler._render_or_format",
         fake_render_or_format,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler._send_to_groups",
+        "nonebot_plugin_bilidyn.runtime.scheduler._send_to_groups",
         fake_send_to_groups,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -875,8 +871,8 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
 @pytest.mark.asyncio
 async def test_refresh_live_room_ids_on_startup_backfills_missing_ids(monkeypatch):
     """测试启动时仅为缺少直播间 ID 的历史订阅补全数据。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import (
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.runtime.scheduler import (
         refresh_live_room_ids_on_startup,
     )
 
@@ -897,19 +893,19 @@ async def test_refresh_live_room_ids_on_startup_backfills_missing_ids(monkeypatc
         update_calls.append((uid, kwargs["live_room_id"]))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
         lambda: [missing, complete],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.update_target",
         fake_update_target,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_info",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_user_info",
         fake_get_user_info,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -924,8 +920,8 @@ async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
     monkeypatch,
 ):
     """测试启动时会刷新动态基线，从而跳过停机期间的历史动态。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import (
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.runtime.scheduler import (
         refresh_dynamic_baselines_on_startup,
     )
 
@@ -976,19 +972,19 @@ async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
         update_calls.append((uid, kwargs["last_dynamic_ts"]))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.update_target",
         fake_update_target,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_user_dynamics_new",
         fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -1000,8 +996,8 @@ async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
 @pytest.mark.asyncio
 async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeypatch):
     """测试缺少动态基线时只建立时间戳，不补发历史动态。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import check_dynamics
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.runtime.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=0)
     update_calls: list[tuple[int, int]] = []
@@ -1054,27 +1050,27 @@ async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeyp
         update_calls.append((uid, kwargs["last_dynamic_ts"]))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_credential",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_user_dynamics_new",
         fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.update_target",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.update_target",
         fake_update_target,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler._send_to_groups",
+        "nonebot_plugin_bilidyn.runtime.scheduler._send_to_groups",
         fake_send_to_groups,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -1089,8 +1085,8 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
     """测试动态轮询遇到 -101 时会触发一次登录失效提醒。"""
     from bilibili_api.exceptions import ResponseCodeException
 
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import check_dynamics
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.runtime.scheduler import check_dynamics
 
     target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
     notifications: list[str] = []
@@ -1109,23 +1105,23 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_credential",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.data_manager.get_all_targets",
+        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.get_user_dynamics_new",
+        "nonebot_plugin_bilidyn.runtime.scheduler.get_user_dynamics_new",
         fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.notify_login_invalid_once",
+        "nonebot_plugin_bilidyn.runtime.scheduler.notify_login_invalid_once",
         fake_notify,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.asyncio.sleep",
+        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
         fake_sleep,
     )
 
@@ -1136,7 +1132,7 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
 
 def test_extract_profile_from_user_info():
     """测试从用户详情中提取原插件风格的资料字段。"""
-    from nonebot_plugin_bili_dynamic.core.profile import (
+    from nonebot_plugin_bilidyn.core.profile import (
         extract_live_room_id_from_user_info,
         extract_profile_from_user_info,
         format_profile_summary,
@@ -1181,7 +1177,7 @@ def test_extract_profile_from_user_info():
 @pytest.mark.asyncio
 async def test_fetch_latest_dynamic_messages(monkeypatch):
     """测试主动获取最新动态（渲染失败时回退到文本）。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import (
+    from nonebot_plugin_bilidyn.handlers.command import (
         _fetch_latest_dynamic_messages,
     )
 
@@ -1225,15 +1221,15 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
         }
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
+        "nonebot_plugin_bilidyn.handlers.command.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
+        "nonebot_plugin_bilidyn.handlers.command.get_user_dynamics_new",
         fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.data_manager.get_target",
+        "nonebot_plugin_bilidyn.handlers.command.data_manager.get_target",
         lambda uid: None,
     )
 
@@ -1241,7 +1237,7 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
         raise RuntimeError("render unavailable in test")
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.render_dynamic_card", fake_render
+        "nonebot_plugin_bilidyn.runtime.scheduler.render_dynamic_card", fake_render
     )
 
     messages = await _fetch_latest_dynamic_messages(10001, 3)
@@ -1258,8 +1254,8 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
 @pytest.mark.asyncio
 async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
     """测试主动获取最新动态在渲染成功时使用原插件默认图文样式。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.handlers.command import (
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.handlers.command import (
         _fetch_latest_dynamic_messages,
     )
 
@@ -1286,15 +1282,15 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
         }
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
+        "nonebot_plugin_bilidyn.handlers.command.get_credential",
         lambda: "credential",
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
+        "nonebot_plugin_bilidyn.handlers.command.get_user_dynamics_new",
         fake_get_user_dynamics_new,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.data_manager.get_target",
+        "nonebot_plugin_bilidyn.handlers.command.data_manager.get_target",
         lambda uid: TargetState(uid=uid, name="测试UP"),
     )
 
@@ -1302,7 +1298,7 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
         return b"fake-image"
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.render_dynamic_card", fake_render
+        "nonebot_plugin_bilidyn.runtime.scheduler.render_dynamic_card", fake_render
     )
 
     messages = await _fetch_latest_dynamic_messages(10001, 1)
@@ -1316,14 +1312,14 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
 @pytest.mark.asyncio
 async def test_build_live_push_message_uses_one_msg_style(monkeypatch):
     """测试直播开播消息在渲染成功时使用原插件默认图文样式。"""
-    from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import build_live_push_message
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.runtime.scheduler import build_live_push_message
 
     async def fake_render(*_args, **_kwargs):
         return b"fake-live-image"
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.runtime.scheduler.render_live_card", fake_render
+        "nonebot_plugin_bilidyn.runtime.scheduler.render_live_card", fake_render
     )
 
     message = await build_live_push_message(
@@ -1343,10 +1339,10 @@ async def test_build_live_push_message_uses_one_msg_style(monkeypatch):
 @pytest.mark.asyncio
 async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
     """测试订阅初始化直接复用用户详情中的直播间信息。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_target_state
+    from nonebot_plugin_bilidyn.handlers.command import _fetch_target_state
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
+        "nonebot_plugin_bilidyn.handlers.command.get_credential",
         lambda: "credential",
     )
 
@@ -1370,11 +1366,11 @@ async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
         return {"items": []}
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_user_info",
+        "nonebot_plugin_bilidyn.handlers.command.get_user_info",
         fake_get_user_info,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
+        "nonebot_plugin_bilidyn.handlers.command.get_user_dynamics_new",
         fake_get_user_dynamics_new,
     )
 
@@ -1389,10 +1385,10 @@ async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
     """测试订阅初始化时不会吞掉用户详情接口的登录失效异常。"""
     from bilibili_api.exceptions import ResponseCodeException
 
-    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_target_state
+    from nonebot_plugin_bilidyn.handlers.command import _fetch_target_state
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
+        "nonebot_plugin_bilidyn.handlers.command.get_credential",
         lambda: "credential",
     )
 
@@ -1400,7 +1396,7 @@ async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
         raise ResponseCodeException(-101, "expired", {})
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_user_info",
+        "nonebot_plugin_bilidyn.handlers.command.get_user_info",
         fake_get_user_info,
     )
 
@@ -1410,7 +1406,7 @@ async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
 
 def test_format_live_close_msg_matches_simple_msg():
     """测试直播结束提示与原插件默认 SimpleMsg 对齐。"""
-    from nonebot_plugin_bili_dynamic.runtime.scheduler import _format_live_close_msg
+    from nonebot_plugin_bilidyn.runtime.scheduler import _format_live_close_msg
 
     assert _format_live_close_msg("测试UP") == "测试UP 直播结束啦!"
     assert (
@@ -1424,8 +1420,8 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
     """测试二维码登录轮询在成功时返回凭据。"""
     from bilibili_api import login_v2
 
-    from nonebot_plugin_bili_dynamic.core.data_models import CredentialData
-    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
+    from nonebot_plugin_bilidyn.handlers.command import _wait_for_qr_login_result
 
     credential = CredentialData(sessdata="sess")
     states = iter(
@@ -1445,11 +1441,11 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
         sleep_calls.append(seconds)
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.poll_qr_login",
+        "nonebot_plugin_bilidyn.handlers.command.poll_qr_login",
         fake_poll_qr_login,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.asyncio.sleep", fake_sleep
+        "nonebot_plugin_bilidyn.handlers.command.asyncio.sleep", fake_sleep
     )
 
     message, result = await _wait_for_qr_login_result("20000")
@@ -1464,7 +1460,7 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
     """测试二维码登录轮询在超时时返回提示。"""
     from bilibili_api import login_v2
 
-    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
+    from nonebot_plugin_bilidyn.handlers.command import _wait_for_qr_login_result
 
     states = iter(
         [
@@ -1482,11 +1478,11 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
         sleep_calls.append(seconds)
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.poll_qr_login",
+        "nonebot_plugin_bilidyn.handlers.command.poll_qr_login",
         fake_poll_qr_login,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.asyncio.sleep", fake_sleep
+        "nonebot_plugin_bilidyn.handlers.command.asyncio.sleep", fake_sleep
     )
 
     message, result = await _wait_for_qr_login_result("20000")

@@ -300,4 +300,4 @@ class DataManager:
     # endregion
 
 
-data_manager = DataManager(store.get_data_dir("nonebot_plugin_bili_dynamic"))
+data_manager = DataManager(store.get_data_dir("nonebot_plugin_bilidyn"))

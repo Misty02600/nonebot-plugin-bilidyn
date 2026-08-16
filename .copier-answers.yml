@@ -4,6 +4,6 @@ _src_path: https://github.com/Misty02600/nonebot-plugin-template.git
 author_email: Misty02600@gmail.com
 author_name: Misty02600
 copyright_year: 2026
-module_name: nonebot_plugin_bili_dynamic
-repo_name: nonebot-plugin-bili-dynamic
+module_name: nonebot_plugin_bilidyn
+repo_name: nonebot-plugin-bilidyn
 repo_owner: Misty02600
