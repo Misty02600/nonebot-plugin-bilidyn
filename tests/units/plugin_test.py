@@ -130,8 +130,8 @@ def test_bili_command_supports_remaining_aliases():
 def test_resolve_group_target_matches_current_group_only(monkeypatch, tmp_path):
     """测试名称匹配只在当前群订阅中进行，不回退到其他群。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
     from nonebot_plugin_bili_dynamic.handlers.command import resolve_group_target
+    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
@@ -155,8 +155,8 @@ def test_resolve_group_target_returns_candidates_for_ambiguous_names(
 ):
     """测试多个接近候选时会返回列表而不是直接自动选中。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
     from nonebot_plugin_bili_dynamic.handlers.command import resolve_group_target
+    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
@@ -281,9 +281,7 @@ async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypat
 
     assert first is True
     assert second is False
-    assert calls == [
-        ("send_private_msg", {"user_id": 30001, "message": "登录失效"})
-    ]
+    assert calls == [("send_private_msg", {"user_id": 30001, "message": "登录失效"})]
 
 
 @pytest.mark.asyncio
@@ -469,10 +467,10 @@ async def test_scan_stale_group_ids_uses_group_scene_intersection(
     from nonebot_plugin_uninfo import Scene, SceneType
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
+    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
     from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
         scan_stale_group_ids,
     )
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
@@ -544,19 +542,17 @@ async def test_scan_stale_group_ids_uses_group_scene_intersection(
 
 
 @pytest.mark.asyncio
-async def test_scan_stale_group_ids_falls_back_to_query_scene(
-    monkeypatch, tmp_path
-):
+async def test_scan_stale_group_ids_falls_back_to_query_scene(monkeypatch, tmp_path):
     """测试批量群场景查询不可用时，会按单群回退检查。"""
     from nonebot_plugin_alconna.uniseg import Target
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
     from nonebot_plugin_uninfo import Scene, SceneType
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
+    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
     from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
         scan_stale_group_ids,
     )
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
@@ -634,8 +630,8 @@ async def test_scan_stale_group_ids_skips_groups_without_active_bot(
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.group_runtime import scan_stale_group_ids
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+    from nonebot_plugin_bili_dynamic.runtime.group_runtime import scan_stale_group_ids
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
@@ -671,10 +667,10 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
     from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
 
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
+    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
     from nonebot_plugin_bili_dynamic.runtime.group_runtime import (
         split_sendable_and_stale_group_ids,
     )
-    from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
@@ -713,8 +709,8 @@ async def test_split_sendable_and_stale_group_ids_reuses_prefetched_mapping(
 def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tmp_path):
     """测试清理失效群会删除群文件和无引用目标状态。"""
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
-    from nonebot_plugin_bili_dynamic.runtime.group_runtime import cleanup_stale_groups
     from nonebot_plugin_bili_dynamic.infra.data_manager import DataManager
+    from nonebot_plugin_bili_dynamic.runtime.group_runtime import cleanup_stale_groups
 
     manager = DataManager(tmp_path)
     manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
@@ -739,7 +735,6 @@ def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tm
 async def test_send_to_groups_warns_on_action_failed(monkeypatch):
     """测试发送遇到 ActionFailed 时会记录 warning 而不是异常日志。"""
     from nonebot.adapters.onebot.v11.exception import ActionFailed
-
     from nonebot_plugin_alconna.uniseg import UniMessage
 
     from nonebot_plugin_bili_dynamic.runtime.scheduler import _send_to_groups
@@ -1186,7 +1181,9 @@ def test_extract_profile_from_user_info():
 @pytest.mark.asyncio
 async def test_fetch_latest_dynamic_messages(monkeypatch):
     """测试主动获取最新动态（渲染失败时回退到文本）。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_latest_dynamic_messages
+    from nonebot_plugin_bili_dynamic.handlers.command import (
+        _fetch_latest_dynamic_messages,
+    )
 
     async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
         assert uid == 10001
@@ -1228,7 +1225,8 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
         }
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_credential", lambda: "credential"
+        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
+        lambda: "credential",
     )
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
@@ -1260,8 +1258,10 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
 @pytest.mark.asyncio
 async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
     """测试主动获取最新动态在渲染成功时使用原插件默认图文样式。"""
-    from nonebot_plugin_bili_dynamic.handlers.command import _fetch_latest_dynamic_messages
     from nonebot_plugin_bili_dynamic.core.data_models import TargetState
+    from nonebot_plugin_bili_dynamic.handlers.command import (
+        _fetch_latest_dynamic_messages,
+    )
 
     async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
         assert uid == 10001
@@ -1286,7 +1286,8 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
         }
 
     monkeypatch.setattr(
-        "nonebot_plugin_bili_dynamic.handlers.command.get_credential", lambda: "credential"
+        "nonebot_plugin_bili_dynamic.handlers.command.get_credential",
+        lambda: "credential",
     )
     monkeypatch.setattr(
         "nonebot_plugin_bili_dynamic.handlers.command.get_user_dynamics_new",
@@ -1423,8 +1424,8 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
     """测试二维码登录轮询在成功时返回凭据。"""
     from bilibili_api import login_v2
 
-    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
     from nonebot_plugin_bili_dynamic.core.data_models import CredentialData
+    from nonebot_plugin_bili_dynamic.handlers.command import _wait_for_qr_login_result
 
     credential = CredentialData(sessdata="sess")
     states = iter(
@@ -1493,6 +1494,3 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
     assert message == "登录失败 二维码已过期"
     assert result is None
     assert sleep_calls == [3.0]
-
-
-

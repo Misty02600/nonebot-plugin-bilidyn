@@ -1,0 +1,39 @@
+line-length = 88             # 每行最大字符数（与 Black 保持一致）
+src = ["src", "tests"]       # 源代码目录（用于判断导入是本地模块还是第三方模块）
+extend-exclude = ["scripts"] # 脚本目录不做 lint 检查
+
+[format]
+line-ending = "lf" # 行尾符：lf（Unix）| crlf（Windows）| auto | native
+
+[lint]
+select = [
+  "F",
+  "W",
+  "E",
+  "I",
+  "B",
+  "UP",
+  "ASYNC",
+  "C4",
+  "T10",
+  "T20",
+  "PYI",
+  "PT",
+  "Q",
+  "TID",
+  "RUF",
+]
+ignore = [
+  "E501",
+  "E402",
+  "UP037",
+  "RUF001",
+  "RUF002",
+  "RUF003",
+  "W191",
+  "TID252",
+  "B008",
+]
+
+[lint.isort]
+extra-standard-library = ["typing_extensions"]

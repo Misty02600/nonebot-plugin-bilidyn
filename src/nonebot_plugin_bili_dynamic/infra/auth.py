@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any, Protocol, cast
 
 from bilibili_api import Credential
 from bilibili_api.exceptions import ResponseCodeException
@@ -25,6 +26,10 @@ _login_invalid_notified = False
 _login_invalid_notify_lock = asyncio.Lock()
 
 
+class _PrivateMessageBot(Protocol):
+    async def call_api(self, api: str, **data: Any) -> Any: ...
+
+
 def _get_onebot11_bot_class():
     try:
         from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
@@ -33,11 +38,15 @@ def _get_onebot11_bot_class():
     return OneBotV11Bot
 
 
-def _iter_active_onebot11_bots() -> list[object]:
+def _iter_active_onebot11_bots() -> list[_PrivateMessageBot]:
     onebot11_bot = _get_onebot11_bot_class()
     if onebot11_bot is None:
         return []
-    return [bot for bot in get_bots().values() if isinstance(bot, onebot11_bot)]
+    return [
+        cast(_PrivateMessageBot, bot)
+        for bot in get_bots().values()
+        if isinstance(bot, onebot11_bot)
+    ]
 
 
 def get_login_notice_superuser() -> str | None:

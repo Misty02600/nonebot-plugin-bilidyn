@@ -433,6 +433,8 @@ async def test_build_card_uses_theme_color_for_gradient(monkeypatch, tmp_path):
     assert card.background_gradient.startswith("linear-gradient(")
     assert "#d3edfa" not in card.background_gradient
     assert card.qr_code_uri == ""
+
+
 def test_dynamic_template_keeps_username_descenders_visible():
     template_path = (
         Path("src")

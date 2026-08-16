@@ -277,9 +277,7 @@ async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMe
     messages: list[UniMessage] = []
     for item in items[:normalized_count]:
         built = await build_dynamic_push_message(item, target, str(uid))
-        messages.append(
-            built if isinstance(built, UniMessage) else UniMessage(built)
-        )
+        messages.append(built if isinstance(built, UniMessage) else UniMessage(built))
     return messages
 
 

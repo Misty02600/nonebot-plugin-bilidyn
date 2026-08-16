@@ -248,4 +248,3 @@ class LiveCard:
                 "%Y年%m月%d日 %H:%M:%S"
             )
         return None
-

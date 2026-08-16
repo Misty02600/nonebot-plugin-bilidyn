@@ -33,8 +33,8 @@ async def download_image(url: str, cache_dir: Path) -> Path | None:
                 follow_redirects=True,
             )
             resp.raise_for_status()
-            cache_dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC
-            cached.write_bytes(resp.content)
+            await asyncio.to_thread(cache_dir.mkdir, parents=True, exist_ok=True)
+            await asyncio.to_thread(cached.write_bytes, resp.content)
             return cached
     except Exception:
         logger.debug(f"下载图片失败: {normalized_url}")
