@@ -103,7 +103,7 @@ class SerializedTarget(msgspec.Struct, omit_defaults=True):
 
     def to_target(self) -> Target:
         """恢复为 UniSeg Target。"""
-        data: dict[str, str | bool | None | dict[str, str] | list[str]] = {
+        data: dict[str, str | bool | dict[str, str] | list[str] | None] = {
             "id": self.id,
             "parent_id": self.parent_id,
             "channel": self.channel,
