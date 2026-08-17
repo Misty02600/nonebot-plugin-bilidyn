@@ -144,7 +144,7 @@ async def ensure_credential_valid() -> Credential | None:
     """
     credential_data, source = load_credential_data()
     if credential_data is None:
-        logger.error("未找到可用的 B 站凭据，如未登录，请超管执行 bili login")
+        logger.warning("未找到可用的 B 站凭据，如未登录，请超管执行 bili login")
         return None
 
     credential = build_credential(credential_data)
@@ -170,7 +170,7 @@ async def ensure_credential_valid() -> Credential | None:
                 logger.info("B 站凭据已自动刷新并保存")
             else:
                 await notify_login_invalid_once()
-                logger.error("B 站凭据已失效，且当前无法自动刷新，请重新登录")
+                logger.warning("B 站凭据已失效，且当前无法自动刷新，请重新登录")
                 return None
         except Exception as exc:
             if is_login_invalid_error(exc):

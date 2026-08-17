@@ -232,6 +232,34 @@ def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
     assert source == "none"
 
 
+@pytest.mark.asyncio
+async def test_ensure_credential_valid_warns_without_stored_login(monkeypatch):
+    """测试未登录是可恢复状态，不会记录 error。"""
+    from nonebot_plugin_bilidyn.infra.auth import ensure_credential_valid
+
+    warnings: list[str] = []
+    errors: list[str] = []
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.infra.auth.load_credential_data",
+        lambda: (None, "none"),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.infra.auth.logger.warning",
+        lambda message: warnings.append(message),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.infra.auth.logger.error",
+        lambda message: errors.append(message),
+    )
+
+    result = await ensure_credential_valid()
+
+    assert result is None
+    assert errors == []
+    assert warnings == ["未找到可用的 B 站凭据，如未登录，请超管执行 bili login"]
+
+
 def test_get_login_notice_superuser_uses_sorted_first(monkeypatch):
     """测试登录失效提醒只会选用排序后的首个超管。"""
     from nonebot_plugin_bilidyn.infra.auth import get_login_notice_superuser
@@ -287,6 +315,8 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
     from nonebot_plugin_bilidyn.infra.auth import ensure_credential_valid
 
     notifications: list[str] = []
+    warnings: list[str] = []
+    errors: list[str] = []
 
     class FakeCredential:
         async def check_valid(self) -> bool:
@@ -311,11 +341,21 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
         "nonebot_plugin_bilidyn.infra.auth.notify_login_invalid_once",
         fake_notify,
     )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.infra.auth.logger.warning",
+        lambda message: warnings.append(message),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.infra.auth.logger.error",
+        lambda message: errors.append(message),
+    )
 
     result = await ensure_credential_valid()
 
     assert result is None
     assert len(notifications) == 1
+    assert errors == []
+    assert warnings == ["B 站凭据已失效，且当前无法自动刷新，请重新登录"]
 
 
 @pytest.mark.asyncio
