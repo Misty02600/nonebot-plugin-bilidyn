@@ -97,8 +97,7 @@ async def _group_admin_or_superuser(
 
 GROUP_ADMIN_OR_SUPERUSER = Permission(_group_admin_or_superuser)
 
-bili_main_cmd = bili_cmd.dispatch("$main", block=True)
-bili_help_cmd = bili_cmd.dispatch("help", block=True)
+bili_help_cmd = bili_cmd.dispatch("help", or_not=True, block=True)
 bili_new_cmd = bili_cmd.dispatch("new", block=True)
 bili_list_cmd = bili_cmd.dispatch("list", permission=GROUP, block=True)
 bili_login_cmd = bili_cmd.dispatch("login", permission=SUPERUSER, block=True)
@@ -360,13 +359,8 @@ def _bind_current_group_target(session: Session, event: Event, bot: Bot) -> str 
     return group_id
 
 
-@bili_main_cmd.handle()
-async def handle_help() -> None:
-    await bili_main_cmd.finish(await _help_message())
-
-
 @bili_help_cmd.handle()
-async def handle_help_subcommand() -> None:
+async def handle_help() -> None:
     await bili_help_cmd.finish(await _help_message())
 
 

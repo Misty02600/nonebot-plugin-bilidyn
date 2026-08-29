@@ -93,15 +93,16 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_bili_help_command_with_nonebug(app: App):
-    """测试 bili 空参数时返回帮助文本。"""
+@pytest.mark.parametrize("message", ["bili", "bili help"])
+async def test_bili_help_command_with_nonebug(app: App, message: str):
+    """测试 bili 根命令和 help 子命令均返回帮助文本。"""
     from nonebot_plugin_bilidyn import USAGE_TEXT, command
 
-    async with app.test_matcher([command.bili_cmd, command.bili_main_cmd]) as ctx:
+    async with app.test_matcher([command.bili_cmd, command.bili_help_cmd]) as ctx:
         adapter = ctx.create_adapter(base=OneBotV11Adapter)
         bot = ctx.create_bot(base=OneBotV11Bot, adapter=adapter, self_id="10000")
-        event = _create_private_event("bili")
+        event = _create_private_event(message)
 
         ctx.receive_event(bot, event)
         ctx.should_call_send(event, USAGE_TEXT)
-        ctx.should_finished(command.bili_main_cmd)
+        ctx.should_finished(command.bili_help_cmd)
