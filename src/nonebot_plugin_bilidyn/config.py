@@ -1,10 +1,18 @@
+from typing import Literal
+
 from nonebot import get_driver, get_plugin_config
 from pydantic import BaseModel, Field
+
+DynamicMode = Literal["per_up", "follow_feed"]
 
 
 class CheckConfig(BaseModel):
     """检测配置"""
 
+    dynamic_mode: DynamicMode = Field(
+        default="per_up",
+        description="动态获取模式：逐 UP 拉取或聚合关注流",
+    )
     dynamic_interval: int = Field(default=30, ge=10, description="动态检测间隔(秒)")
     live_interval: int = Field(default=30, ge=10, description="直播检测间隔(秒)")
     low_speed_start: int = Field(default=1, ge=0, le=23, description="低频时段起始小时")

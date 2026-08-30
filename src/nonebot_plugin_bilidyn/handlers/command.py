@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 
 from arclet.alconna import Alconna, Args, Subcommand
@@ -13,6 +14,7 @@ from nonebot_plugin_alconna import Query, on_alconna
 from nonebot_plugin_alconna.uniseg import UniMessage, get_target
 from nonebot_plugin_uninfo import ADMIN, GROUP, Session, UniSession
 
+from ..config import plugin_config
 from ..core.data_models import (
     CredentialData,
     TargetState,
@@ -31,6 +33,7 @@ from ..infra.auth import (
 )
 from ..infra.bili_client import (
     QrCodeLoginEvents,
+    ensure_user_followed,
     get_user_dynamics_new,
     get_user_info,
 )
@@ -231,21 +234,24 @@ async def _wait_for_qr_login_result(
 
 async def _fetch_target_state(uid: int) -> TargetState:
     """拉取并初始化订阅目标状态。"""
+    subscribed_ts = int(time.time())
     credential = get_credential()
     info = await get_user_info(uid, credential)
     reset_login_invalid_notify_state()
     profile = extract_profile_from_user_info(info)
     live_room_id = extract_live_room_id_from_user_info(info)
 
-    last_dynamic_ts = 0
+    last_dynamic_ts = subscribed_ts
     try:
         dynamics = await get_user_dynamics_new(uid, credential, offset="")
         reset_login_invalid_notify_state()
         items = dynamics.get("items", []) if dynamics else []
         if items:
-            last_dynamic_ts = coerce_int(
+            fetched_dynamic_ts = coerce_int(
                 items[0].get("modules", {}).get("module_author", {}).get("pub_ts", 0)
             )
+            if fetched_dynamic_ts > 0:
+                last_dynamic_ts = fetched_dynamic_ts
     except Exception as exc:
         if is_login_invalid_error(exc):
             raise
@@ -459,7 +465,18 @@ async def handle_sub(
     group_id = _bind_current_group_target(session, event, bot)
     assert group_id is not None
     try:
+        is_first_global_subscription = data_manager.get_target(uid.result) is None
         target = await _fetch_target_state(uid.result)
+        if (
+            plugin_config.bili_check.dynamic_mode == "follow_feed"
+            and is_first_global_subscription
+            and data_manager.get_target(uid.result) is None
+        ):
+            credential = get_credential()
+            if credential is None:
+                raise RuntimeError("关注流订阅缺少有效的 B 站登录凭据")
+            await ensure_user_followed(uid.result, credential)
+            reset_login_invalid_notify_state()
         added = data_manager.add_group_subscription(group_id, target)
     except Exception as exc:
         if is_login_invalid_error(exc):

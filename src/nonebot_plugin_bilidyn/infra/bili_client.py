@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from bilibili_api import Credential, login_v2
+from bilibili_api import dynamic as bili_dynamic
 from bilibili_api import live as bili_live
 from bilibili_api import user as bili_user
 
-from ..core.data_models import CredentialData
+from ..core.data_models import CredentialData, coerce_int
 
 QrCodeLoginEvents = login_v2.QrCodeLoginEvents
 
@@ -88,6 +89,52 @@ async def get_user_dynamics_new(
 ) -> dict | None:
     user = bili_user.User(uid=uid, credential=credential)
     return await user.get_dynamics_new(offset=offset)
+
+
+async def get_followed_dynamic_feed(
+    credential: Credential,
+    *,
+    offset: int | None = None,
+) -> dict | None:
+    return await bili_dynamic.get_dynamic_page_info(
+        credential=credential,
+        offset=offset,
+    )
+
+
+async def get_user_relation(uid: int, credential: Credential) -> dict:
+    user = bili_user.User(uid=uid, credential=credential)
+    return await user.get_relation()
+
+
+async def follow_user(uid: int, credential: Credential) -> dict:
+    user = bili_user.User(uid=uid, credential=credential)
+    return await user.modify_relation(bili_user.RelationType.SUBSCRIBE)
+
+
+async def ensure_user_followed(uid: int, credential: Credential) -> bool:
+    """确认登录账号已经关注指定 UID。
+
+    Args:
+        uid: 需要确认关注的用户 UID。
+        credential: 同时包含登录态和 CSRF Token 的 B 站凭据。
+
+    Returns:
+        bool: 本次是否实际发起了关注操作；已关注或互粉时返回 ``False``。
+    """
+    if coerce_int(credential.dedeuserid) == uid:
+        return False
+
+    relation_result = await get_user_relation(uid, credential)
+    relation = relation_result.get("relation", relation_result)
+    if not isinstance(relation, dict):
+        relation = {}
+    attribute = coerce_int(relation.get("attribute", 0))
+    if attribute in {2, 6}:
+        return False
+
+    await follow_user(uid, credential)
+    return True
 
 
 async def get_live_room_info(

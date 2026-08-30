@@ -31,12 +31,20 @@ from ..infra.auth import (
     reset_login_invalid_notify_state,
 )
 from ..infra.bili_client import (
+    ensure_user_followed,
+    get_followed_dynamic_feed,
     get_live_room_info,
     get_user_dynamics_new,
     get_user_info,
 )
 from ..infra.data_manager import data_manager
 from ..render import render_dynamic_card, render_live_card
+from .dynamic_source import (
+    DynamicCollection,
+    DynamicFetchError,
+    collect_followed_dynamic_pages,
+    collect_user_dynamic_pages,
+)
 
 _DYNAMIC_TYPE_TEXT: dict[str, str] = {
     "DYNAMIC_TYPE_WORD": "动态",
@@ -172,14 +180,6 @@ def _format_live_close_msg(target_name: str, duration: str = "") -> str:
     return message
 
 
-def _extract_latest_dynamic_ts(items: list[dict]) -> int:
-    """提取一批动态里的最新发布时间戳。"""
-    return max(
-        coerce_int(item.get("modules", {}).get("module_author", {}).get("pub_ts", 0))
-        for item in items
-    )
-
-
 async def build_dynamic_push_message(
     item: dict,
     target: TargetState | None,
@@ -295,120 +295,285 @@ async def refresh_live_room_ids_on_startup(credential=None) -> None:
         await asyncio.sleep(1)
 
 
-async def refresh_dynamic_baselines_on_startup(credential=None) -> None:
-    """启动时刷新动态基线，避免补发停机期间的历史动态。"""
+async def sync_followed_targets_on_startup(credential=None) -> None:
+    """在关注流模式启动时尝试补齐已有目标的关注关系。"""
+    if plugin_config.bili_check.dynamic_mode != "follow_feed":
+        return
+
     targets = data_manager.get_all_targets()
     if not targets:
         return
+    if credential is None:
+        logger.warning(
+            "启动关注同步缺少有效凭据，跳过补关注并继续使用关注流: "
+            f"dynamic_mode=follow_feed, "
+            f"uids={sorted(target.uid for target in targets)}, "
+            "stop_reason=missing_credential, action=continue_follow_feed"
+        )
+        return
 
-    for target in targets:
+    for index, target in enumerate(targets):
         try:
-            current_ts = coerce_int(target.last_dynamic_ts)
-            result = await get_user_dynamics_new(target.uid, credential, offset="")
+            await ensure_user_followed(target.uid, credential)
             reset_login_invalid_notify_state()
-            if not result:
-                continue
-
-            items: list[dict] = result.get("items", [])
-            if not items:
-                continue
-
-            latest_seen_ts = _extract_latest_dynamic_ts(items)
-            if latest_seen_ts <= current_ts:
-                continue
-
-            data_manager.update_target(target.uid, last_dynamic_ts=latest_seen_ts)
-            logger.info(
-                f"启动时已刷新 {target.name}({target.uid}) 的动态基线，"
-                "跳过停机期间历史动态补发"
-            )
         except Exception as exc:
             if is_login_invalid_error(exc):
                 logger.warning(
-                    "启动刷新动态基线时发现 B 站登录已失效，跳过本轮基线刷新"
+                    "启动关注同步发现 B 站登录已失效，停止补关注并继续使用关注流: "
+                    f"dynamic_mode=follow_feed, uid={target.uid}, "
+                    "stop_reason=login_invalid, action=continue_follow_feed"
                 )
-                return
-            logger.exception(f"启动刷新 {target.name}({target.uid}) 动态基线失败")
+                break
+            logger.warning(
+                f"启动关注同步失败，{target.name}({target.uid}) 仍使用关注流: "
+                f"dynamic_mode=follow_feed, uid={target.uid}, "
+                "stop_reason=follow_failed, action=continue_follow_feed, "
+                f"error={exc!r}"
+            )
 
-        await asyncio.sleep(1)
+        if index + 1 < len(targets):
+            await asyncio.sleep(1)
+
+
+def _dynamic_pub_ts(item: dict) -> int:
+    return coerce_int(item.get("modules", {}).get("module_author", {}).get("pub_ts", 0))
+
+
+def _log_discarded_catchup_items(
+    dynamic_mode: str,
+    collection: DynamicCollection,
+) -> None:
+    if not collection.complete:
+        return
+    discarded = {
+        uid: count for uid, count in collection.discarded_by_uid.items() if count > 0
+    }
+    if not discarded:
+        return
+
+    affected_uids = sorted(discarded)
+    baselines = {uid: collection.baselines[uid] for uid in affected_uids}
+    cutoffs = {uid: collection.effective_cutoffs[uid] for uid in affected_uids}
+    received = {uid: collection.received_by_uid.get(uid, 0) for uid in affected_uids}
+    logger.warning(
+        "动态追赶窗口已丢弃陈旧候选: "
+        f"dynamic_mode={dynamic_mode}, uids={affected_uids}, "
+        f"old_baselines={baselines}, effective_cutoffs={cutoffs}, "
+        f"pages={collection.pages}, received={received}, discarded={discarded}, "
+        "stop_reason=catchup_cutoff"
+    )
+
+
+async def _process_dynamic_collection(
+    targets: list[TargetState],
+    collection: DynamicCollection,
+    *,
+    dynamic_mode: str,
+) -> None:
+    _log_discarded_catchup_items(dynamic_mode, collection)
+    for target in targets:
+        uid = target.uid
+        latest_seen_ts = collection.latest_seen_ts.get(uid, 0)
+        if latest_seen_ts <= 0:
+            continue
+
+        current_ts = coerce_int(target.last_dynamic_ts)
+        if latest_seen_ts > current_ts:
+            data_manager.update_target(uid, last_dynamic_ts=latest_seen_ts)
+
+        if collection.baselines.get(uid, current_ts) <= 0:
+            logger.info(f"已为 {target.name}({uid}) 建立动态基线，跳过历史动态补发")
+            continue
+
+        candidates = collection.candidates_by_uid.get(uid, [])
+        if not candidates:
+            continue
+
+        latest_item = collection.latest_item_by_uid.get(uid)
+        if latest_item is not None:
+            author = latest_item.get("modules", {}).get("module_author", {})
+            profile = extract_profile_from_author(author)
+            apply_profile_updates(target, profile)
+            data_manager.apply_target_profile(uid, profile)
+
+        push_items = [
+            item for item in candidates if item.get("type") not in _LIVE_DYNAMIC_TYPES
+        ]
+        if not push_items:
+            continue
+
+        group_ids = data_manager.get_group_ids_by_target(uid)
+        for item in sorted(push_items, key=_dynamic_pub_ts):
+            rendered_msg = await _render_or_format(item, target)
+            await _send_to_groups(
+                group_ids,
+                rendered_msg,
+                target_label=f"{target.name}({uid})",
+            )
+
+
+async def _check_per_up_target(
+    target: TargetState,
+    credential,
+    cycle_started_ts: int,
+    *,
+    dynamic_mode: str,
+    source: str,
+) -> bool:
+    try:
+        collection = await collect_user_dynamic_pages(
+            target.uid,
+            coerce_int(target.last_dynamic_ts),
+            cycle_started_ts,
+            credential,
+            get_user_dynamics_new,
+        )
+        reset_login_invalid_notify_state()
+    except DynamicFetchError as exc:
+        if is_login_invalid_error(exc.cause):
+            await notify_login_invalid_once()
+            logger.warning(
+                f"检测 {target.name}({target.uid}) 动态时发现 B 站登录已失效，"
+                f"dynamic_mode={dynamic_mode}, source={source}, pages={exc.pages}, "
+                "stop_reason=login_invalid，本轮动态检测提前结束"
+            )
+            return False
+        logger.exception(
+            f"动态请求失败: dynamic_mode={dynamic_mode}, source={source}, "
+            f"uid={target.uid}, pages={exc.pages}, stop_reason=request_error"
+        )
+        return True
+
+    if not collection.complete:
+        logger.warning(
+            "动态分页未完整覆盖，本轮不提交该 UID 水位: "
+            f"dynamic_mode={dynamic_mode}, source={source}, uid={target.uid}, "
+            f"pages={collection.pages}, stop_reason={collection.stop_reason}, "
+            "action=skip_cycle"
+        )
+        return True
+
+    await _process_dynamic_collection(
+        [target],
+        collection,
+        dynamic_mode=dynamic_mode,
+    )
+    return True
+
+
+async def _check_per_up_targets(
+    targets: list[TargetState],
+    credential,
+    cycle_started_ts: int,
+    *,
+    dynamic_mode: str,
+    source: str,
+) -> bool:
+    for index, target in enumerate(targets):
+        should_continue = await _check_per_up_target(
+            target,
+            credential,
+            cycle_started_ts,
+            dynamic_mode=dynamic_mode,
+            source=source,
+        )
+        if not should_continue:
+            return False
+        if index + 1 < len(targets):
+            await asyncio.sleep(1)
+    return True
+
+
+async def _check_follow_feed_targets(
+    targets: list[TargetState],
+    credential,
+    cycle_started_ts: int,
+) -> None:
+    baselines = {target.uid: coerce_int(target.last_dynamic_ts) for target in targets}
+    if credential is None:
+        logger.warning(
+            "聚合动态请求缺少有效凭据，回退逐 UP: "
+            f"dynamic_mode=follow_feed, "
+            f"uids={sorted(baselines)}, "
+            "pages=0, stop_reason=missing_credential, action=fallback_per_up"
+        )
+        await _check_per_up_targets(
+            targets,
+            credential,
+            cycle_started_ts,
+            dynamic_mode="follow_feed",
+            source="per_up_fallback",
+        )
+        return
+
+    try:
+        collection = await collect_followed_dynamic_pages(
+            baselines,
+            cycle_started_ts,
+            credential,
+            get_followed_dynamic_feed,
+        )
+        reset_login_invalid_notify_state()
+    except DynamicFetchError as exc:
+        if is_login_invalid_error(exc.cause):
+            await notify_login_invalid_once()
+            logger.warning(
+                "聚合动态请求发现 B 站登录已失效: "
+                f"dynamic_mode=follow_feed, uids={sorted(baselines)}, "
+                f"pages={exc.pages}, stop_reason=login_invalid，"
+                "本轮动态检测提前结束"
+            )
+            return
+        logger.exception(
+            "聚合动态请求失败，回退逐 UP: "
+            f"dynamic_mode=follow_feed, uids={sorted(baselines)}, "
+            f"pages={exc.pages}, stop_reason=request_error, "
+            "action=fallback_per_up"
+        )
+    else:
+        if collection.complete:
+            await _process_dynamic_collection(
+                targets,
+                collection,
+                dynamic_mode="follow_feed",
+            )
+            return
+        logger.warning(
+            "聚合动态分页未完整覆盖，回退逐 UP: "
+            f"dynamic_mode=follow_feed, uids={sorted(baselines)}, "
+            f"pages={collection.pages}, stop_reason={collection.stop_reason}, "
+            "action=fallback_per_up"
+        )
+
+    await asyncio.sleep(1)
+    await _check_per_up_targets(
+        targets,
+        credential,
+        cycle_started_ts,
+        dynamic_mode="follow_feed",
+        source="per_up_fallback",
+    )
 
 
 async def check_dynamics() -> None:
-    """检测所有订阅用户的新动态"""
+    """按配置的来源检测所有订阅用户的新动态。"""
     credential = get_credential()
     targets = data_manager.get_all_targets()
     if not targets:
         return
 
-    for target in targets:
-        try:
-            last_dynamic_ts = coerce_int(target.last_dynamic_ts)
-            result = await get_user_dynamics_new(target.uid, credential, offset="")
-            reset_login_invalid_notify_state()
-            if not result:
-                continue
+    cycle_started_ts = int(time.time())
+    if plugin_config.bili_check.dynamic_mode == "follow_feed":
+        await _check_follow_feed_targets(targets, credential, cycle_started_ts)
+        return
 
-            items: list[dict] = result.get("items", [])
-            if not items:
-                continue
-
-            latest_seen_ts = _extract_latest_dynamic_ts(items)
-            if last_dynamic_ts <= 0:
-                data_manager.update_target(target.uid, last_dynamic_ts=latest_seen_ts)
-                logger.info(
-                    f"已为 {target.name}({target.uid}) 建立动态基线，跳过历史动态补发"
-                )
-                continue
-
-            new_items = []
-            for item in items:
-                modules = item.get("modules", {})
-                author = modules.get("module_author", {})
-                pub_ts = coerce_int(author.get("pub_ts", 0))
-                if pub_ts > last_dynamic_ts:
-                    new_items.append(item)
-
-            if not new_items:
-                continue
-
-            # 更新最新动态时间戳
-            latest_ts = _extract_latest_dynamic_ts(new_items)
-            data_manager.update_target(target.uid, last_dynamic_ts=latest_ts)
-
-            # 更新 UP 主名称
-            if items:
-                first_author = items[0].get("modules", {}).get("module_author", {})
-                profile = extract_profile_from_author(first_author)
-                apply_profile_updates(target, profile)
-                data_manager.apply_target_profile(target.uid, profile)
-
-            push_items = [
-                item
-                for item in new_items
-                if item.get("type") not in _LIVE_DYNAMIC_TYPES
-            ]
-            if push_items:
-                group_ids = data_manager.get_group_ids_by_target(target.uid)
-                for item in reversed(push_items):
-                    rendered_msg = await _render_or_format(item, target)
-                    await _send_to_groups(
-                        group_ids,
-                        rendered_msg,
-                        target_label=f"{target.name}({target.uid})",
-                    )
-
-        except Exception as exc:
-            if is_login_invalid_error(exc):
-                await notify_login_invalid_once()
-                logger.warning(
-                    f"检测 {target.name}({target.uid}) 动态时发现 B 站登录已失效，"
-                    "本轮动态检测提前结束"
-                )
-                return
-            logger.exception(f"检测 {target.name}({target.uid}) 动态失败")
-
-        # 每个用户间隔一下，避免请求过快
-        await asyncio.sleep(1)
+    await _check_per_up_targets(
+        targets,
+        credential,
+        cycle_started_ts,
+        dynamic_mode="per_up",
+        source="per_up",
+    )
 
 
 # ============ 直播检测任务 ============

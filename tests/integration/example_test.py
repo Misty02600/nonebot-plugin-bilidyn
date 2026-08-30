@@ -51,29 +51,39 @@ def _create_group_event(message: str, group_id: int = 10001) -> GroupMessageEven
 
 @pytest.mark.asyncio
 async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
-    """测试插件启动时会先校验凭据、补全目标状态，再注册调度任务。"""
+    """测试插件启动时先推进本地水位，再执行网络步骤并注册任务。"""
     import nonebot_plugin_bilidyn as plugin
 
     calls: list[str] = []
+
+    class FakeDataManager:
+        def get_all_targets(self):
+            return []
+
+        def advance_dynamic_watermarks(self, minimum_ts: int):
+            calls.append(f"watermark:{minimum_ts}")
+            return 0
 
     async def fake_ensure_credential_valid():
         calls.append("credential")
         return "credential"
 
-    async def fake_refresh_dynamic_baselines_on_startup(credential):
-        calls.append(f"baseline:{credential}")
-
     async def fake_refresh_live_room_ids_on_startup(credential):
         calls.append(f"live-rooms:{credential}")
+
+    async def fake_sync_followed_targets_on_startup(credential):
+        calls.append(f"follows:{credential}")
 
     def fake_setup_scheduler() -> None:
         calls.append("scheduler")
 
+    monkeypatch.setattr(plugin, "data_manager", FakeDataManager())
+    monkeypatch.setattr(plugin.time, "time", lambda: 123)
     monkeypatch.setattr(plugin, "ensure_credential_valid", fake_ensure_credential_valid)
     monkeypatch.setattr(
         plugin,
-        "refresh_dynamic_baselines_on_startup",
-        fake_refresh_dynamic_baselines_on_startup,
+        "sync_followed_targets_on_startup",
+        fake_sync_followed_targets_on_startup,
     )
     monkeypatch.setattr(
         plugin,
@@ -85,9 +95,10 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     await plugin._startup()
 
     assert calls == [
+        "watermark:123",
         "credential",
         "live-rooms:credential",
-        "baseline:credential",
+        "follows:credential",
         "scheduler",
     ]
 

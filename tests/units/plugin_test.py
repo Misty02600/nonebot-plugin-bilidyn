@@ -871,6 +871,10 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
         lambda: "credential",
     )
     monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.time.time",
+        lambda: 2,
+    )
+    monkeypatch.setattr(
         "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
@@ -962,6 +966,10 @@ async def test_check_dynamics_filters_live_dynamics_and_advances_baseline(
         lambda: "credential",
     )
     monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.runtime.scheduler.time.time",
+        lambda: 2,
+    )
+    monkeypatch.setattr(
         "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
         lambda: [target],
     )
@@ -1047,81 +1055,159 @@ async def test_refresh_live_room_ids_on_startup_backfills_missing_ids(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_refresh_dynamic_baselines_on_startup_skips_downtime_history(
+async def test_startup_advances_dynamic_watermarks_before_network(
     monkeypatch,
+    tmp_path,
 ):
-    """测试启动时会刷新动态基线，从而跳过停机期间的历史动态。"""
+    """测试启动水位先落盘，且空响应或失败都不会重新暴露历史。"""
+    import nonebot_plugin_bilidyn as plugin
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.runtime.scheduler import (
-        refresh_dynamic_baselines_on_startup,
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+    from nonebot_plugin_bilidyn.runtime import dynamic_source, scheduler
+
+    events: list[tuple[str, int | None]] = []
+    info_logs: list[str] = []
+    exception_logs: list[str] = []
+    save_calls: list[int] = []
+    sent_ids: list[str] = []
+
+    manager = DataManager(tmp_path)
+    manager.upsert_target(TargetState(uid=1, name="UP-1", last_dynamic_ts=1))
+    manager.upsert_target(TargetState(uid=2, name="UP-2", last_dynamic_ts=200))
+    target = manager.get_target(1)
+    assert target is not None
+
+    original_advance = manager.advance_dynamic_watermarks
+
+    def advance_dynamic_watermarks(minimum_ts: int):
+        events.append(("watermark", minimum_ts))
+        return original_advance(minimum_ts)
+
+    monkeypatch.setattr(
+        manager, "advance_dynamic_watermarks", advance_dynamic_watermarks
     )
+    monkeypatch.setattr(manager, "save_targets", lambda: save_calls.append(1))
 
-    target = TargetState(uid=1, name="测试UP", last_dynamic_ts=1)
-    update_calls: list[tuple[int, int]] = []
+    async def fake_ensure_credential_valid():
+        events.append(("network", None))
+        return "credential"
 
-    async def fake_get_user_dynamics_new(uid: int, credential, *, offset: str = ""):
-        assert uid == 1
-        assert credential == "credential"
-        assert offset == ""
-        return {
+    async def fake_refresh_live(_credential):
+        events.append(("live", None))
+
+    async def fake_sync_follows(_credential):
+        events.append(("follow", None))
+
+    monkeypatch.setattr(plugin, "data_manager", manager)
+    monkeypatch.setattr(plugin.time, "time", lambda: 123)
+    monkeypatch.setattr(plugin, "ensure_credential_valid", fake_ensure_credential_valid)
+    monkeypatch.setattr(plugin, "refresh_live_room_ids_on_startup", fake_refresh_live)
+    monkeypatch.setattr(plugin, "sync_followed_targets_on_startup", fake_sync_follows)
+    monkeypatch.setattr(
+        plugin, "setup_scheduler", lambda: events.append(("setup", None))
+    )
+    monkeypatch.setattr(plugin.logger, "info", info_logs.append)
+
+    await plugin._startup()
+
+    assert events == [
+        ("watermark", 123),
+        ("network", None),
+        ("live", None),
+        ("follow", None),
+        ("setup", None),
+    ]
+    assert target.last_dynamic_ts == 123
+    untouched_target = manager.get_target(2)
+    assert untouched_target is not None
+    assert untouched_target.last_dynamic_ts == 200
+    assert save_calls == [1]
+    assert any("action=advance_startup_watermark" in message for message in info_logs)
+
+    responses: list[dict | Exception] = [
+        {"items": []},
+        RuntimeError("temporary failure"),
+        {
             "items": [
                 {
                     "type": "DYNAMIC_TYPE_WORD",
-                    "id_str": "222",
+                    "id_str": "after",
                     "modules": {
                         "module_author": {
                             "mid": 1,
-                            "name": "测试UP",
-                            "pub_ts": 5,
-                        },
-                        "module_dynamic": {
-                            "desc": {"text": "第二条动态"},
-                        },
+                            "name": "UP-1",
+                            "pub_ts": 124,
+                        }
                     },
                 },
                 {
                     "type": "DYNAMIC_TYPE_WORD",
-                    "id_str": "111",
+                    "id_str": "same-second",
                     "modules": {
                         "module_author": {
                             "mid": 1,
-                            "name": "测试UP",
-                            "pub_ts": 3,
-                        },
-                        "module_dynamic": {
-                            "desc": {"text": "第一条动态"},
-                        },
+                            "name": "UP-1",
+                            "pub_ts": 123,
+                        }
                     },
                 },
-            ]
-        }
+                {
+                    "type": "DYNAMIC_TYPE_WORD",
+                    "id_str": "before",
+                    "modules": {
+                        "module_author": {
+                            "mid": 1,
+                            "name": "UP-1",
+                            "pub_ts": 122,
+                        }
+                    },
+                },
+            ],
+            "has_more": False,
+        },
+    ]
 
-    async def fake_sleep(*_args, **_kwargs):
+    async def fake_fetch(_uid: int, _credential, *, offset: str = ""):
+        assert offset == ""
+        response = responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    async def fake_render(item, _target):
+        return item["id_str"]
+
+    async def fake_send(_group_ids, message, **_kwargs):
+        sent_ids.append(message)
+
+    async def no_sleep(*_args, **_kwargs):
         return None
 
-    def fake_update_target(uid: int, **kwargs):
-        update_calls.append((uid, kwargs["last_dynamic_ts"]))
+    monkeypatch.setattr(scheduler.plugin_config.bili_check, "dynamic_mode", "per_up")
+    monkeypatch.setattr(scheduler.time, "time", lambda: 124)
+    monkeypatch.setattr(scheduler, "get_credential", lambda: "credential")
+    monkeypatch.setattr(scheduler, "data_manager", manager)
+    monkeypatch.setattr(manager, "get_all_targets", lambda: [target])
+    monkeypatch.setattr(manager, "apply_target_profile", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(manager, "get_group_ids_by_target", lambda _uid: ["group"])
+    monkeypatch.setattr(scheduler, "get_user_dynamics_new", fake_fetch)
+    monkeypatch.setattr(scheduler, "_render_or_format", fake_render)
+    monkeypatch.setattr(scheduler, "_send_to_groups", fake_send)
+    monkeypatch.setattr(scheduler.logger, "exception", exception_logs.append)
+    monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(dynamic_source.asyncio, "sleep", no_sleep)
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.get_all_targets",
-        lambda: [target],
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.runtime.scheduler.data_manager.update_target",
-        fake_update_target,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.runtime.scheduler.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.runtime.scheduler.asyncio.sleep",
-        fake_sleep,
-    )
+    await scheduler.check_dynamics()
+    assert target.last_dynamic_ts == 123
+    await scheduler.check_dynamics()
+    assert target.last_dynamic_ts == 123
+    await scheduler.check_dynamics()
 
-    await refresh_dynamic_baselines_on_startup("credential")
-
-    assert update_calls == [(1, 5)]
+    assert target.last_dynamic_ts == 124
+    assert sent_ids == ["after"]
+    assert len(exception_logs) == 1
+    assert "dynamic_mode=per_up" in exception_logs[0]
+    assert "stop_reason=request_error" in exception_logs[0]
 
 
 @pytest.mark.asyncio
@@ -1469,9 +1555,12 @@ async def test_build_live_push_message_uses_one_msg_style(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
-    """测试订阅初始化直接复用用户详情中的直播间信息。"""
+    """测试订阅初始化复用直播间信息，并为空动态建立订阅时间基线。"""
     from nonebot_plugin_bilidyn.handlers.command import _fetch_target_state
 
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.handlers.command.time.time", lambda: 123
+    )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.handlers.command.get_credential",
         lambda: "credential",
@@ -1509,6 +1598,7 @@ async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
 
     assert target.name == "测试UP"
     assert target.live_room_id == 3659965
+    assert target.last_dynamic_ts == 123
 
 
 @pytest.mark.asyncio

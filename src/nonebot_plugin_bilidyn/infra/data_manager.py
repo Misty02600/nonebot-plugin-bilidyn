@@ -173,6 +173,27 @@ class DataManager:
                 setattr(target, key, self._normalize_target_field(key, value))
         self.save_targets()
 
+    def advance_dynamic_watermarks(self, minimum_ts: int) -> int:
+        """批量单调推进所有目标的动态水位。
+
+        Args:
+            minimum_ts: 每个目标水位允许保留的最小秒级时间戳。
+
+        Returns:
+            int: 本次实际推进的目标数量。发生修改时只持久化一次。
+        """
+        normalized_ts = coerce_int(minimum_ts)
+        advanced_count = 0
+        for target in self._targets.values():
+            if coerce_int(target.last_dynamic_ts) >= normalized_ts:
+                continue
+            target.last_dynamic_ts = normalized_ts
+            advanced_count += 1
+
+        if advanced_count:
+            self.save_targets()
+        return advanced_count
+
     def apply_target_profile(self, uid: int, profile: ProfileDetails) -> None:
         """用资料对象局部更新目标状态。"""
         target = self.get_target(uid)

@@ -5,8 +5,6 @@
 ## ✨ nonebot-plugin-bilidyn ✨
 [![LICENSE](https://img.shields.io/github/license/Misty02600/nonebot-plugin-bilidyn.svg)](./LICENSE)
 [![python](https://img.shields.io/badge/python-3.11+-blue.svg?logo=python&logoColor=white)](https://www.python.org)
-[![Adapters](https://img.shields.io/badge/Adapters-OneBot%20v11-blue)](#supported-adapters)
-<br/>
 
 [![uv](https://img.shields.io/badge/package%20manager-uv-black?logo=uv)](https://github.com/astral-sh/uv)
 [![ruff](https://img.shields.io/badge/code%20style-ruff-black?logo=ruff)](https://github.com/astral-sh/ruff)
@@ -18,10 +16,6 @@
 `nonebot-plugin-bilidyn` 是一个 NoneBot2 B 站动态订阅推送插件，支持订阅 UP 主动态、直播开播通知、二维码登录和主动查询最新动态。
 
 插件当前基于 [bilibili-api-python](https://github.com/Nemo2011/bilibili-api) 异步拉取数据，并使用 [nonebot-plugin-localstore](https://github.com/nonebot/plugin-localstore) 管理缓存和持久化数据。
-
-## 🔌 支持的适配器
-
-- OneBot V11
 
 ## 💿 安装
 
@@ -100,14 +94,17 @@
 
 如需调整轮询或推送节奏，可在 NoneBot2 项目的 `.env` 文件中添加下列配置：
 
-| 配置项 | 必填 | 默认值 | 说明 |
-| :-- | :--: | :--: | :-- |
-| `BILI_CHECK__DYNAMIC_INTERVAL` | 否 | `30` | 动态检测间隔，单位秒 |
-| `BILI_CHECK__LIVE_INTERVAL` | 否 | `30` | 直播检测间隔，单位秒 |
-| `BILI_CHECK__LOW_SPEED_START` | 否 | `1` | 低频时段起始小时 |
-| `BILI_CHECK__LOW_SPEED_END` | 否 | `9` | 低频时段结束小时 |
-| `BILI_CHECK__LOW_SPEED_MULTIPLIER` | 否 | `10` | 低频时段检测倍率 |
-| `BILI_PUSH__PUSH_INTERVAL` | 否 | `0.5` | 连续推送间隔，单位秒 |
+| 配置项                             | 必填  |  默认值  | 说明                                                                  |
+| :--------------------------------- | :---: | :------: | :-------------------------------------------------------------------- |
+| `BILI_CHECK__DYNAMIC_MODE`         |  否   | `per_up` | 动态来源：`per_up` 逐 UP 拉取；`follow_feed` 使用登录账号的聚合关注流 |
+| `BILI_CHECK__DYNAMIC_INTERVAL`     |  否   |   `30`   | 动态检测间隔，单位秒                                                  |
+| `BILI_CHECK__LIVE_INTERVAL`        |  否   |   `30`   | 直播检测间隔，单位秒                                                  |
+| `BILI_CHECK__LOW_SPEED_START`      |  否   |   `1`    | 低频时段起始小时                                                      |
+| `BILI_CHECK__LOW_SPEED_END`        |  否   |   `9`    | 低频时段结束小时                                                      |
+| `BILI_CHECK__LOW_SPEED_MULTIPLIER` |  否   |   `10`   | 低频时段检测倍率                                                      |
+| `BILI_PUSH__PUSH_INTERVAL`         |  否   |  `0.5`   | 连续推送间隔，单位秒                                                  |
+
+`per_up` 逐个拉取 UP 动态；`follow_feed` 会自动关注订阅的 UP，并从关注流中筛选推送。
 
 登录失效时，bot会尝试向`SUPERUSERS`的第一个账号发送重新登录提醒
 
@@ -115,15 +112,15 @@
 
 ### 指令表
 
-| 指令 | 权限 | 需要@ | 范围 | 说明 |
-| :-- | :--: | :--: | :--: | :-- |
-| `bili` / `bili help` | 群聊可用 | 否 | 群聊 / 私聊 | 查看帮助文本 |
-| `bili sub <UID>` | 群管理 / 群主 / 超管 | 否 | 群聊 | 为当前群订阅指定 UP 主 |
-| `bili unsub <UID / 名称>` | 群管理 / 群主 / 超管 | 否 | 群聊 | 取消当前群对指定 UP 主的订阅 |
-| `bili list` | 群聊可用 | 否 | 群聊 | 查看当前群订阅列表 |
-| `bili clear [confirm]` | 超管 | 否 | 私聊 / 群聊 | 扫描当前已失效的群推送配置，并在确认后批量清理 |
-| `bili login` | 超管 | 否 | 私聊 / 群聊 | 发起二维码登录，并自动轮询扫码结果 |
-| `bili new <UID / 名称> [count]` | 任意会话 | 否 | 群聊 / 私聊 | 主动查看某位 UP 主最近动态，默认 1 条，最多 5 条 |
+| 指令                            |         权限         | 需要@ |    范围     | 说明                                             |
+| :------------------------------ | :------------------: | :---: | :---------: | :----------------------------------------------- |
+| `bili` / `bili help`            |       群聊可用       |  否   | 群聊 / 私聊 | 查看帮助文本                                     |
+| `bili sub <UID>`                | 群管理 / 群主 / 超管 |  否   |    群聊     | 为当前群订阅指定 UP 主                           |
+| `bili unsub <UID / 名称>`       | 群管理 / 群主 / 超管 |  否   |    群聊     | 取消当前群对指定 UP 主的订阅                     |
+| `bili list`                     |       群聊可用       |  否   |    群聊     | 查看当前群订阅列表                               |
+| `bili clear [confirm]`          |         超管         |  否   | 私聊 / 群聊 | 扫描当前已失效的群推送配置，并在确认后批量清理   |
+| `bili login`                    |         超管         |  否   | 私聊 / 群聊 | 发起二维码登录，并自动轮询扫码结果               |
+| `bili new <UID / 名称> [count]` |       任意会话       |  否   | 群聊 / 私聊 | 主动查看某位 UP 主最近动态，默认 1 条，最多 5 条 |
 
 
 ### 🎨 效果图
