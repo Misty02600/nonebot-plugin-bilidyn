@@ -46,10 +46,73 @@ async def test_following_login_account_itself_is_a_noop(monkeypatch):
     assert await bili_client.ensure_user_followed(123, credential) is False
 
 
+@pytest.mark.parametrize("attribute", [2, 6])
+@pytest.mark.asyncio
+async def test_existing_relation_is_not_followed_again(monkeypatch, attribute: int):
+    """测试已关注或互粉的目标不会重复发起关注。"""
+    from nonebot_plugin_bilidyn.infra import bili_client
+
+    async def fake_relation(_uid: int, _credential):
+        return {"relation": {"attribute": attribute}}
+
+    async def unexpected_follow(*_args, **_kwargs):
+        pytest.fail("已有关注关系不应重复调用关注接口")
+
+    monkeypatch.setattr(bili_client, "get_user_relation", fake_relation)
+    monkeypatch.setattr(bili_client, "follow_user", unexpected_follow)
+
+    credential = SimpleNamespace(dedeuserid="999")
+
+    assert await bili_client.ensure_user_followed(123, credential) is False
+
+
+@pytest.mark.asyncio
+async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
+    """测试二维码新凭据先完成关注同步，再保存并启用。"""
+    from nonebot_plugin_bilidyn.application import follow_sync
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
+
+    credential_data = CredentialData(sessdata="new-session")
+    sdk_credential = object()
+    events: list[tuple[str, object]] = []
+
+    def fake_build(data: CredentialData):
+        assert data is credential_data
+        events.append(("build", data))
+        return sdk_credential
+
+    async def fake_sync(credential, *, dynamic_mode: str, trigger: str):
+        assert credential is sdk_credential
+        assert dynamic_mode == "follow_feed"
+        assert trigger == "qr_login"
+        events.append(("sync", trigger))
+
+    def fake_save(data: CredentialData):
+        assert data is credential_data
+        events.append(("save", data))
+
+    monkeypatch.setattr(follow_sync, "build_credential", fake_build)
+    monkeypatch.setattr(follow_sync, "sync_followed_targets", fake_sync)
+    monkeypatch.setattr(follow_sync.data_manager, "save_credential_data", fake_save)
+    monkeypatch.setattr(
+        follow_sync,
+        "reset_login_invalid_notify_state",
+        lambda: events.append(("reset", "notify_state")),
+    )
+
+    await follow_sync.activate_login_credential(
+        credential_data,
+        dynamic_mode="follow_feed",
+    )
+
+    assert [name for name, _value in events] == ["build", "sync", "save", "reset"]
+
+
 @pytest.mark.asyncio
 async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
     """测试逐 UP 路线跨页、正序投递和固定追赶窗口。"""
     from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.policies import SchedulerPolicy
     from nonebot_plugin_bilidyn.runtime import dynamic_source, scheduler
 
     targets = [
@@ -99,7 +162,18 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
     async def no_sleep(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(scheduler.plugin_config.bili_check, "dynamic_mode", "per_up")
+    monkeypatch.setattr(
+        scheduler,
+        "get_scheduler_policy",
+        lambda: SchedulerPolicy(
+            dynamic_mode="per_up",
+            dynamic_interval=30,
+            live_interval=30,
+            low_speed_start=1,
+            low_speed_end=9,
+            low_speed_multiplier=10,
+        ),
+    )
     monkeypatch.setattr(scheduler.time, "time", lambda: 100_000)
     monkeypatch.setattr(scheduler, "get_credential", lambda: "credential")
     monkeypatch.setattr(scheduler.data_manager, "get_all_targets", lambda: targets)
@@ -142,6 +216,7 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
 ):
     """测试关注流过滤、游标重置和异常时逐 UP 兜底。"""
     from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.policies import SchedulerPolicy
     from nonebot_plugin_bilidyn.runtime import dynamic_source, scheduler
 
     targets = [TargetState(uid=1, name="UP-1", last_dynamic_ts=90)]
@@ -201,7 +276,16 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         return None
 
     monkeypatch.setattr(
-        scheduler.plugin_config.bili_check, "dynamic_mode", "follow_feed"
+        scheduler,
+        "get_scheduler_policy",
+        lambda: SchedulerPolicy(
+            dynamic_mode="follow_feed",
+            dynamic_interval=30,
+            live_interval=30,
+            low_speed_start=1,
+            low_speed_end=9,
+            low_speed_multiplier=10,
+        ),
     )
     monkeypatch.setattr(scheduler.time, "time", lambda: 100)
     monkeypatch.setattr(scheduler, "get_credential", lambda: "credential")
@@ -237,6 +321,47 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         assert warnings == []
 
 
+@pytest.mark.asyncio
+async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
+    """测试关注流缺少凭据时不会请求聚合流或逐 UP 接口。"""
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.policies import SchedulerPolicy
+    from nonebot_plugin_bilidyn.runtime import scheduler
+
+    warnings: list[str] = []
+
+    async def unexpected_call(*_args, **_kwargs):
+        pytest.fail("缺少凭据时不应发起动态请求")
+
+    monkeypatch.setattr(
+        scheduler,
+        "get_scheduler_policy",
+        lambda: SchedulerPolicy(
+            dynamic_mode="follow_feed",
+            dynamic_interval=30,
+            live_interval=30,
+            low_speed_start=1,
+            low_speed_end=9,
+            low_speed_multiplier=10,
+        ),
+    )
+    monkeypatch.setattr(scheduler, "get_credential", lambda: None)
+    monkeypatch.setattr(
+        scheduler.data_manager,
+        "get_all_targets",
+        lambda: [TargetState(uid=1, name="UP-1", last_dynamic_ts=100)],
+    )
+    monkeypatch.setattr(scheduler, "collect_followed_dynamic_pages", unexpected_call)
+    monkeypatch.setattr(scheduler, "_check_per_up_targets", unexpected_call)
+    monkeypatch.setattr(scheduler.logger, "warning", warnings.append)
+
+    await scheduler.check_dynamics()
+
+    assert len(warnings) == 1
+    assert "stop_reason=missing_credential" in warnings[0]
+    assert "action=skip_cycle" in warnings[0]
+
+
 @pytest.mark.parametrize(
     "case",
     ["reuse_and_delete", "new_follow_failure", "startup_follow_failure"],
@@ -244,15 +369,10 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
 @pytest.mark.asyncio
 async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     """测试首次关注、复用、失败回滚和启动关注失败边界。"""
+    from nonebot_plugin_bilidyn.application import follow_sync
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.handlers import command
-    from nonebot_plugin_bilidyn.runtime import scheduler
-
-    monkeypatch.setattr(
-        scheduler.plugin_config.bili_check,
-        "dynamic_mode",
-        "follow_feed",
-    )
+    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
     if case == "startup_follow_failure":
         targets = [
@@ -271,19 +391,26 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         async def no_sleep(*_args, **_kwargs):
             return None
 
-        monkeypatch.setattr(scheduler.data_manager, "get_all_targets", lambda: targets)
-        monkeypatch.setattr(scheduler, "ensure_user_followed", fake_ensure)
-        monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
-        monkeypatch.setattr(scheduler.logger, "warning", warnings.append)
+        monkeypatch.setattr(
+            follow_sync.data_manager, "get_all_targets", lambda: targets
+        )
+        monkeypatch.setattr(follow_sync, "ensure_user_followed", fake_ensure)
+        monkeypatch.setattr(follow_sync.asyncio, "sleep", no_sleep)
+        monkeypatch.setattr(follow_sync.logger, "warning", warnings.append)
 
-        result = await scheduler.sync_followed_targets_on_startup("credential")
+        result = await follow_sync.sync_followed_targets(
+            "credential",
+            dynamic_mode="follow_feed",
+            trigger="startup",
+        )
 
         assert result is None
         assert follow_calls == [1, 2, 3]
         assert len(warnings) == 1
         assert "uid=2" in warnings[0]
+        assert "trigger=startup" in warnings[0]
         assert "action=continue_follow_feed" in warnings[0]
-        assert not hasattr(scheduler, "_follow_feed_fallback_uids")
+        assert not hasattr(follow_sync, "_follow_feed_fallback_uids")
         return
 
     target = TargetState(uid=1, name="UP-1")
@@ -342,6 +469,7 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         await command.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
+            DynamicRoutePolicy(dynamic_mode="follow_feed"),
             uid=SimpleNamespace(result=1),
             session=SimpleNamespace(),
         )
@@ -356,6 +484,7 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         await command.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
+            DynamicRoutePolicy(dynamic_mode="follow_feed"),
             uid=SimpleNamespace(result=1),
             session=SimpleNamespace(),
         )

@@ -28,6 +28,7 @@
 
 - `follow_feed` 下，首次进入全局订阅的 UID 会先确认登录账号已关注；关注失败时不保存新订阅。
 - 插件启动时限速检查已有目标并补齐关注。单个 UID 同步失败只记录日志，不改为逐 UP，也不周期性重试。
+- 二维码换号时先用新凭据同步已有目标关注，再保存并启用该凭据；无有效凭据时关注流跳过本轮检测。
 - 目标 UID 等于登录账号自身时跳过关注操作，仍可正常保存本地订阅。
 - 退订、最后一个本地引用删除、批量清理和切换到 `per_up` 都不会自动取关。远端残留关注由使用者人工整理。
 
@@ -35,14 +36,14 @@
 
 - [`config.py::CheckConfig`](../../../src/nonebot_plugin_bilidyn/config.py)：公开模式配置和值域。
 - [`runtime/dynamic_source.py`](../../../src/nonebot_plugin_bilidyn/runtime/dynamic_source.py)：两种分页收集器、共同水位和追赶窗口。
-- [`runtime/scheduler.py`](../../../src/nonebot_plugin_bilidyn/runtime/scheduler.py)：模式分流、关注流回退、共同处理与启动关注同步。
+- [`runtime/scheduler.py`](../../../src/nonebot_plugin_bilidyn/runtime/scheduler.py)：模式分流、关注流回退、共同处理与启动或换号关注同步。
 - [`infra/bili_client.py`](../../../src/nonebot_plugin_bilidyn/infra/bili_client.py)：聚合流、关系查询和关注 SDK 适配。
-- [`handlers/command.py::handle_sub`](../../../src/nonebot_plugin_bilidyn/handlers/command.py)：首次全局订阅的关注确认与订阅时间基线。
+- [`handlers/command.py`](../../../src/nonebot_plugin_bilidyn/handlers/command.py)：首次全局订阅的关注确认、订阅时间基线，以及新登录凭据的同步后启用。
 - [`infra/data_manager.py::DataManager.advance_dynamic_watermarks`](../../../src/nonebot_plugin_bilidyn/infra/data_manager.py)：启动水位批量单调推进。
 
 ## 验证
 
-代表性回归覆盖配置与分流、逐 UP 跨页和 6 小时边界、关注流过滤与游标重置、聚合异常回退、启动水位、空初始化基线和关注生命周期。SDK 边界均使用 mock，不执行真实关注或取关。
+代表性回归覆盖配置与分流、逐 UP 跨页和 6 小时边界、关注流过滤与游标重置、聚合异常回退、启动水位、空初始化基线、换号同步顺序、无凭据跳过和关注生命周期。SDK 边界均使用 mock，不执行真实关注或取关。
 
 当前 Windows / Python 3.14 环境中，`nonebot-plugin-htmlrender` 的 Playwright 驱动可能在全部断言结束后停在会话关闭阶段；这属于测试进程退出问题，不是动态调度逻辑失败。
 

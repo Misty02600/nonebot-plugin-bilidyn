@@ -9,8 +9,8 @@ from bilibili_api import Credential
 from bilibili_api.exceptions import ResponseCodeException
 from nonebot import get_bots, logger
 
-from ..config import SUPERUSERS
 from ..core.data_models import CredentialData
+from ..dependencies import get_superusers
 from .bili_client import (
     build_credential,
     check_credential_refresh,
@@ -51,9 +51,10 @@ def _iter_active_onebot11_bots() -> list[_PrivateMessageBot]:
 
 def get_login_notice_superuser() -> str | None:
     """返回用于接收登录失效提醒的超管 ID。"""
-    if not SUPERUSERS:
+    superusers = get_superusers()
+    if not superusers:
         return None
-    return sorted(str(user_id) for user_id in SUPERUSERS)[0]
+    return sorted(superusers)[0]
 
 
 def is_login_invalid_error(exc: Exception) -> bool:

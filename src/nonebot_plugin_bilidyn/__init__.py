@@ -16,14 +16,15 @@ USAGE_TEXT = (
     "bili new <UID> [count] - 查看最新动态"
 )
 
+from .application.follow_sync import sync_followed_targets
 from .config import Config
+from .dependencies import get_dynamic_route_policy
 from .handlers import command as command
 from .infra.auth import ensure_credential_valid
 from .infra.data_manager import data_manager
 from .runtime.scheduler import (
     refresh_live_room_ids_on_startup,
     setup_scheduler,
-    sync_followed_targets_on_startup,
 )
 
 __all__ = ("USAGE_TEXT", "__plugin_meta__", "command")
@@ -57,6 +58,10 @@ async def _startup():
 
     credential = await ensure_credential_valid()
     await refresh_live_room_ids_on_startup(credential)
-    await sync_followed_targets_on_startup(credential)
+    await sync_followed_targets(
+        credential,
+        dynamic_mode=get_dynamic_route_policy().dynamic_mode,
+        trigger="startup",
+    )
     setup_scheduler()
     logger.info("B站动态订阅插件已启动")

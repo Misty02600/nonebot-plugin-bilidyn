@@ -5,16 +5,18 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass, field
+from typing import Annotated
 
 from arclet.alconna import Alconna, Args, Subcommand
 from nonebot import logger
 from nonebot.adapters import Bot, Event
+from nonebot.params import Depends
 from nonebot.permission import SUPERUSER, Permission
 from nonebot_plugin_alconna import Query, on_alconna
 from nonebot_plugin_alconna.uniseg import UniMessage, get_target
 from nonebot_plugin_uninfo import ADMIN, GROUP, Session, UniSession
 
-from ..config import plugin_config
+from ..application.follow_sync import activate_login_credential
 from ..core.data_models import (
     CredentialData,
     TargetState,
@@ -25,6 +27,7 @@ from ..core.profile import (
     extract_profile_from_user_info,
     format_profile_summary,
 )
+from ..dependencies import get_dynamic_route_policy
 from ..infra.auth import (
     get_credential,
     is_login_invalid_error,
@@ -39,6 +42,7 @@ from ..infra.bili_client import (
 )
 from ..infra.data_manager import data_manager
 from ..infra.qr_login import cancel_qr_login, poll_qr_login, start_qr_login
+from ..policies import DynamicRoutePolicy
 from ..runtime.group_runtime import cleanup_stale_groups, scan_stale_group_ids
 from ..runtime.scheduler import build_dynamic_push_message
 
@@ -99,6 +103,10 @@ async def _group_admin_or_superuser(
 
 
 GROUP_ADMIN_OR_SUPERUSER = Permission(_group_admin_or_superuser)
+DynamicRoutePolicyDep = Annotated[
+    DynamicRoutePolicy,
+    Depends(get_dynamic_route_policy),
+]
 
 bili_help_cmd = bili_cmd.dispatch("help", or_not=True, block=True)
 bili_new_cmd = bili_cmd.dispatch("new", block=True)
@@ -371,7 +379,11 @@ async def handle_help() -> None:
 
 
 @bili_login_cmd.handle()
-async def handle_login(bot: Bot, event: Event) -> None:
+async def handle_login(
+    bot: Bot,
+    event: Event,
+    route_policy: DynamicRoutePolicyDep,
+) -> None:
     operator_id = event.get_user_id()
     image = await start_qr_login(operator_id)
     await (
@@ -379,8 +391,10 @@ async def handle_login(bot: Bot, event: Event) -> None:
     ).send(target=event, bot=bot)
     message, credential = await _wait_for_qr_login_result(operator_id)
     if credential is not None:
-        data_manager.save_credential_data(credential)
-        reset_login_invalid_notify_state()
+        await activate_login_credential(
+            credential,
+            dynamic_mode=route_policy.dynamic_mode,
+        )
     await bili_login_cmd.finish(message)
 
 
@@ -459,6 +473,7 @@ async def handle_clear(
 async def handle_sub(
     bot: Bot,
     event: Event,
+    route_policy: DynamicRoutePolicyDep,
     uid: Query[int] = Query("sub.uid", 0),
     session: Session = UniSession(),
 ) -> None:
@@ -468,7 +483,7 @@ async def handle_sub(
         is_first_global_subscription = data_manager.get_target(uid.result) is None
         target = await _fetch_target_state(uid.result)
         if (
-            plugin_config.bili_check.dynamic_mode == "follow_feed"
+            route_policy.dynamic_mode == "follow_feed"
             and is_first_global_subscription
             and data_manager.get_target(uid.result) is None
         ):

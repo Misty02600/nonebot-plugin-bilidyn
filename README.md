@@ -104,7 +104,7 @@
 | `BILI_CHECK__LOW_SPEED_MULTIPLIER` |  否   |   `10`   | 低频时段检测倍率                                                      |
 | `BILI_PUSH__PUSH_INTERVAL`         |  否   |  `0.5`   | 连续推送间隔，单位秒                                                  |
 
-`per_up` 逐个拉取 UP 动态；`follow_feed` 会自动关注订阅的 UP，并从关注流中筛选推送。
+`per_up` 逐个拉取 UP 动态。`follow_feed` 会自动关注订阅的 UP，扫码换号后补齐关注，并从关注流筛选推送；没有有效登录凭据时暂停检测。
 
 登录失效时，bot会尝试向`SUPERUSERS`的第一个账号发送重新登录提醒
 

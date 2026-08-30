@@ -265,8 +265,8 @@ def test_get_login_notice_superuser_uses_sorted_first(monkeypatch):
     from nonebot_plugin_bilidyn.infra.auth import get_login_notice_superuser
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.SUPERUSERS",
-        {"30002", "30001"},
+        "nonebot_plugin_bilidyn.infra.auth.get_superusers",
+        lambda: frozenset({"30002", "30001"}),
     )
 
     assert get_login_notice_superuser() == "30001"
@@ -288,8 +288,8 @@ async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypat
             return {"message_id": 1}
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.SUPERUSERS",
-        {"30002", "30001"},
+        "nonebot_plugin_bilidyn.infra.auth.get_superusers",
+        lambda: frozenset({"30002", "30001"}),
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.infra.auth._iter_active_onebot11_bots",
@@ -1095,14 +1095,16 @@ async def test_startup_advances_dynamic_watermarks_before_network(
     async def fake_refresh_live(_credential):
         events.append(("live", None))
 
-    async def fake_sync_follows(_credential):
+    async def fake_sync_follows(_credential, *, dynamic_mode: str, trigger: str):
+        assert dynamic_mode == "per_up"
+        assert trigger == "startup"
         events.append(("follow", None))
 
     monkeypatch.setattr(plugin, "data_manager", manager)
     monkeypatch.setattr(plugin.time, "time", lambda: 123)
     monkeypatch.setattr(plugin, "ensure_credential_valid", fake_ensure_credential_valid)
     monkeypatch.setattr(plugin, "refresh_live_room_ids_on_startup", fake_refresh_live)
-    monkeypatch.setattr(plugin, "sync_followed_targets_on_startup", fake_sync_follows)
+    monkeypatch.setattr(plugin, "sync_followed_targets", fake_sync_follows)
     monkeypatch.setattr(
         plugin, "setup_scheduler", lambda: events.append(("setup", None))
     )
@@ -1183,7 +1185,11 @@ async def test_startup_advances_dynamic_watermarks_before_network(
     async def no_sleep(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(scheduler.plugin_config.bili_check, "dynamic_mode", "per_up")
+    monkeypatch.setattr(
+        scheduler,
+        "get_scheduler_policy",
+        lambda: SimpleNamespace(dynamic_mode="per_up"),
+    )
     monkeypatch.setattr(scheduler.time, "time", lambda: 124)
     monkeypatch.setattr(scheduler, "get_credential", lambda: "credential")
     monkeypatch.setattr(scheduler, "data_manager", manager)

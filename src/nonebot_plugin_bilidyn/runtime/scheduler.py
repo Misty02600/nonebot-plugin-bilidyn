@@ -13,7 +13,6 @@ from nonebot_plugin_alconna.uniseg import Image, UniMessage
 require("nonebot_plugin_apscheduler")
 from nonebot_plugin_apscheduler import scheduler
 
-from ..config import plugin_config
 from ..core.data_models import (
     TargetState,
     coerce_int,
@@ -24,6 +23,7 @@ from ..core.profile import (
     extract_profile_from_author,
     format_profile_summary,
 )
+from ..dependencies import get_push_policy, get_scheduler_policy
 from ..infra.auth import (
     get_credential,
     is_login_invalid_error,
@@ -31,7 +31,6 @@ from ..infra.auth import (
     reset_login_invalid_notify_state,
 )
 from ..infra.bili_client import (
-    ensure_user_followed,
     get_followed_dynamic_feed,
     get_live_room_info,
     get_user_dynamics_new,
@@ -242,7 +241,7 @@ async def _send_to_groups(
     target_label: str | None = None,
 ) -> None:
     """向多个群发送消息。"""
-    push_interval = plugin_config.bili_push.push_interval
+    push_interval = get_push_policy().interval
     msg = message if isinstance(message, UniMessage) else UniMessage(message)
     kind = _message_kind(message)
     for group_id in group_ids:
@@ -293,46 +292,6 @@ async def refresh_live_room_ids_on_startup(credential=None) -> None:
             logger.exception(f"启动补全 {target.name}({target.uid}) 直播间信息失败")
 
         await asyncio.sleep(1)
-
-
-async def sync_followed_targets_on_startup(credential=None) -> None:
-    """在关注流模式启动时尝试补齐已有目标的关注关系。"""
-    if plugin_config.bili_check.dynamic_mode != "follow_feed":
-        return
-
-    targets = data_manager.get_all_targets()
-    if not targets:
-        return
-    if credential is None:
-        logger.warning(
-            "启动关注同步缺少有效凭据，跳过补关注并继续使用关注流: "
-            f"dynamic_mode=follow_feed, "
-            f"uids={sorted(target.uid for target in targets)}, "
-            "stop_reason=missing_credential, action=continue_follow_feed"
-        )
-        return
-
-    for index, target in enumerate(targets):
-        try:
-            await ensure_user_followed(target.uid, credential)
-            reset_login_invalid_notify_state()
-        except Exception as exc:
-            if is_login_invalid_error(exc):
-                logger.warning(
-                    "启动关注同步发现 B 站登录已失效，停止补关注并继续使用关注流: "
-                    f"dynamic_mode=follow_feed, uid={target.uid}, "
-                    "stop_reason=login_invalid, action=continue_follow_feed"
-                )
-                break
-            logger.warning(
-                f"启动关注同步失败，{target.name}({target.uid}) 仍使用关注流: "
-                f"dynamic_mode=follow_feed, uid={target.uid}, "
-                "stop_reason=follow_failed, action=continue_follow_feed, "
-                f"error={exc!r}"
-            )
-
-        if index + 1 < len(targets):
-            await asyncio.sleep(1)
 
 
 def _dynamic_pub_ts(item: dict) -> int:
@@ -492,17 +451,10 @@ async def _check_follow_feed_targets(
     baselines = {target.uid: coerce_int(target.last_dynamic_ts) for target in targets}
     if credential is None:
         logger.warning(
-            "聚合动态请求缺少有效凭据，回退逐 UP: "
+            "聚合动态请求缺少有效凭据，跳过本轮: "
             f"dynamic_mode=follow_feed, "
             f"uids={sorted(baselines)}, "
-            "pages=0, stop_reason=missing_credential, action=fallback_per_up"
-        )
-        await _check_per_up_targets(
-            targets,
-            credential,
-            cycle_started_ts,
-            dynamic_mode="follow_feed",
-            source="per_up_fallback",
+            "pages=0, stop_reason=missing_credential, action=skip_cycle"
         )
         return
 
@@ -563,7 +515,8 @@ async def check_dynamics() -> None:
         return
 
     cycle_started_ts = int(time.time())
-    if plugin_config.bili_check.dynamic_mode == "follow_feed":
+    dynamic_mode = get_scheduler_policy().dynamic_mode
+    if dynamic_mode == "follow_feed":
         await _check_follow_feed_targets(targets, credential, cycle_started_ts)
         return
 
@@ -662,7 +615,7 @@ async def check_lives() -> None:
 
 def _is_low_speed_hour() -> bool:
     """判断当前是否处于低频时段。"""
-    check_cfg = plugin_config.bili_check
+    check_cfg = get_scheduler_policy()
     hour = datetime.now().hour
     start, end = check_cfg.low_speed_start, check_cfg.low_speed_end
     if start <= end:
@@ -674,13 +627,13 @@ def _is_low_speed_hour() -> bool:
 def _effective_interval(base: int) -> int:
     """根据低频时段返回实际的检测间隔。"""
     if _is_low_speed_hour():
-        return base * plugin_config.bili_check.low_speed_multiplier
+        return base * get_scheduler_policy().low_speed_multiplier
     return base
 
 
 def setup_scheduler() -> None:
     """注册定时检测任务"""
-    check_cfg = plugin_config.bili_check
+    check_cfg = get_scheduler_policy()
 
     dynamic_interval = _effective_interval(check_cfg.dynamic_interval)
     live_interval = _effective_interval(check_cfg.live_interval)
@@ -716,7 +669,7 @@ def setup_scheduler() -> None:
 
 def _refresh_intervals() -> None:
     """整点重新评估检测间隔并更新任务。"""
-    check_cfg = plugin_config.bili_check
+    check_cfg = get_scheduler_policy()
     dynamic_interval = _effective_interval(check_cfg.dynamic_interval)
     live_interval = _effective_interval(check_cfg.live_interval)
 

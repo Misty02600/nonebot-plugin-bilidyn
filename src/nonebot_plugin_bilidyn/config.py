@@ -1,6 +1,5 @@
 from typing import Literal
 
-from nonebot import get_driver, get_plugin_config
 from pydantic import BaseModel, Field
 
 DynamicMode = Literal["per_up", "follow_feed"]
@@ -33,10 +32,3 @@ class Config(BaseModel):
 
     bili_check: CheckConfig = CheckConfig()
     bili_push: PushConfig = PushConfig()
-
-
-plugin_config: Config = get_plugin_config(Config)
-global_config = get_driver().config
-
-NICKNAME: str = next(iter(global_config.nickname), "")
-SUPERUSERS: set[str] = global_config.superusers

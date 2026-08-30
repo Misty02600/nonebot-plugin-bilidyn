@@ -5,6 +5,7 @@ from nonebot.adapters.onebot.v11 import Adapter as OneBotV11Adapter
 from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
 from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message, PrivateMessageEvent
 from nonebot.adapters.onebot.v11.event import Sender
+from nonebot.permission import Permission
 from nonebug import App
 
 _msg_ids = iter(range(1_000_000))
@@ -71,7 +72,14 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     async def fake_refresh_live_room_ids_on_startup(credential):
         calls.append(f"live-rooms:{credential}")
 
-    async def fake_sync_followed_targets_on_startup(credential):
+    async def fake_sync_followed_targets(
+        credential,
+        *,
+        dynamic_mode: str,
+        trigger: str,
+    ):
+        assert dynamic_mode == "per_up"
+        assert trigger == "startup"
         calls.append(f"follows:{credential}")
 
     def fake_setup_scheduler() -> None:
@@ -82,8 +90,8 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     monkeypatch.setattr(plugin, "ensure_credential_valid", fake_ensure_credential_valid)
     monkeypatch.setattr(
         plugin,
-        "sync_followed_targets_on_startup",
-        fake_sync_followed_targets_on_startup,
+        "sync_followed_targets",
+        fake_sync_followed_targets,
     )
     monkeypatch.setattr(
         plugin,
@@ -104,16 +112,62 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message", ["bili", "bili help"])
-async def test_bili_help_command_with_nonebug(app: App, message: str):
-    """测试 bili 根命令和 help 子命令均返回帮助文本。"""
-    from nonebot_plugin_bilidyn import USAGE_TEXT, command
+async def test_bili_login_command_with_nonebug(app: App, monkeypatch):
+    """测试 Alconna 登录子命令会调用二维码登录用例并结束会话。"""
+    from nonebot_plugin_bilidyn import command
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
 
-    async with app.test_matcher([command.bili_cmd, command.bili_help_cmd]) as ctx:
+    credential = CredentialData(sessdata="new-session")
+    events: list[tuple[str, object]] = []
+
+    async def fake_start_qr_login(operator_id: str) -> bytes:
+        events.append(("start", operator_id))
+        return b"qr-image"
+
+    async def fake_send(_message, *, target, bot) -> None:
+        assert target.get_user_id() == "20000"
+        assert bot.self_id == "10000"
+        events.append(("qr", target.get_user_id()))
+
+    async def fake_wait_for_qr_login_result(operator_id: str):
+        events.append(("wait", operator_id))
+        return "登录成功!", credential
+
+    async def fake_activate_login_credential(
+        data: CredentialData,
+        *,
+        dynamic_mode: str,
+    ) -> None:
+        assert data is credential
+        assert dynamic_mode == "per_up"
+        events.append(("activate", dynamic_mode))
+
+    monkeypatch.setattr(command, "start_qr_login", fake_start_qr_login)
+    monkeypatch.setattr(command.bili_login_cmd, "permission", Permission())
+    monkeypatch.setattr(command.UniMessage, "send", fake_send)
+    monkeypatch.setattr(
+        command,
+        "_wait_for_qr_login_result",
+        fake_wait_for_qr_login_result,
+    )
+    monkeypatch.setattr(
+        command,
+        "activate_login_credential",
+        fake_activate_login_credential,
+    )
+
+    async with app.test_matcher([command.bili_cmd, command.bili_login_cmd]) as ctx:
         adapter = ctx.create_adapter(base=OneBotV11Adapter)
         bot = ctx.create_bot(base=OneBotV11Bot, adapter=adapter, self_id="10000")
-        event = _create_private_event(message)
+        event = _create_private_event("bili login")
 
         ctx.receive_event(bot, event)
-        ctx.should_call_send(event, USAGE_TEXT)
-        ctx.should_finished(command.bili_help_cmd)
+        ctx.should_call_send(event, "登录成功!")
+        ctx.should_finished(command.bili_login_cmd)
+
+    assert events == [
+        ("start", "20000"),
+        ("qr", "20000"),
+        ("wait", "20000"),
+        ("activate", "per_up"),
+    ]

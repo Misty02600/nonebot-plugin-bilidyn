@@ -20,7 +20,7 @@
 | NoneBot 插件加载 | 注册插件元数据、命令和启动流程 | 首个网络等待前推进已有目标的启动水位，再校验凭据、补齐直播间、同步关注并注册定时任务 | [`__init__.py`](../../src/nonebot_plugin_bilidyn/__init__.py) |
 | `bili sub` / `bili unsub` / `bili list` | 在当前群维护和查看 UP 主订阅 | `follow_feed` 下首次全局订阅会先确认远端关注；插件只自动关注、不自动取关；其余权限和群目标绑定语义不变 | [`handlers/command.py`](../../src/nonebot_plugin_bilidyn/handlers/command.py) |
 | `bili new` | 在任意会话主动查看最近 1–5 条动态 | 数字 UID 可直接查询；名称只在当前群的已有订阅中解析；渲染失败时回退为文本 | [`handlers/command.py`](../../src/nonebot_plugin_bilidyn/handlers/command.py) |
-| `bili login` | 由超管发起二维码登录 | 二维码 3 分钟有效；成功凭据写入 localstore，重启后复用 | [`handlers/command.py`](../../src/nonebot_plugin_bilidyn/handlers/command.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py) |
+| `bili login` | 由超管发起二维码登录 | 二维码 3 分钟有效；`follow_feed` 下先用新账号补齐已有目标关注，再写入 localstore | [`handlers/command.py`](../../src/nonebot_plugin_bilidyn/handlers/command.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py) |
 | `bili clear [confirm]` | 由超管扫描并清理已失效群配置 | 先预览、再确认删除；不能可靠检查的群只列为跳过，不会推断为失效 | [`handlers/command.py`](../../src/nonebot_plugin_bilidyn/handlers/command.py)、[`runtime/group_runtime.py`](../../src/nonebot_plugin_bilidyn/runtime/group_runtime.py) |
 | `BILI_CHECK__*` / `BILI_PUSH__*` | 选择动态来源并调整轮询、低频时段和连续发送间隔 | `dynamic_mode` 只接受 `per_up`、`follow_feed`，默认前者；动态与直播默认每 30 秒检查；配置由 Pydantic 校验 | [`config.py`](../../src/nonebot_plugin_bilidyn/config.py) |
 
@@ -58,10 +58,10 @@
 1. 固定秒级启动时间，把所有已有目标的动态水位单调推进到该时间并一次持久化。
 2. 从 localstore 读取二维码登录凭据，校验并在可能时刷新。
 3. 为历史订阅补齐缺失的直播间 ID。
-4. `follow_feed` 下尝试补齐已有目标的关注；失败时记录日志并继续使用关注流，不为单个 UID 切换路线。
+4. `follow_feed` 下尝试补齐已有目标的关注；单个 UID 失败时记录日志并继续检查其他目标，不切换检测路线。
 5. 注册动态轮询、直播轮询和整点重算间隔三个作业。
 
-动态轮询在 `per_up` 下按 UID 从空游标翻页，在 `follow_feed` 下每个周期从聚合流空 offset 开始、按响应 offset 续页并过滤非本地 UID。重复/空游标、无进展或 50 页上限不会提交不完整水位；聚合流异常会回退逐 UP。两条路线都只处理严格晚于 `max(last_dynamic_ts, cycle_started_ts - 6h)` 的内容，并按时间正序推送；B 站自动生成的 `DYNAMIC_TYPE_LIVE` 和 `DYNAMIC_TYPE_LIVE_RCMD` 会推进基线但不推送。状态在调用发送前写入，因此单次发送失败不会由下一轮自动重放。
+动态轮询在 `per_up` 下按 UID 从空游标翻页，在 `follow_feed` 下每个周期从聚合流空 offset 开始、按响应 offset 续页并过滤非本地 UID。关注流缺少有效凭据时跳过本轮，不临时切换路线；重复/空游标、无进展或 50 页上限不会提交不完整水位，聚合流异常则会回退逐 UP。两条路线都只处理严格晚于 `max(last_dynamic_ts, cycle_started_ts - 6h)` 的内容，并按时间正序推送；B 站自动生成的 `DYNAMIC_TYPE_LIVE` 和 `DYNAMIC_TYPE_LIVE_RCMD` 会推进基线但不推送。状态在调用发送前写入，因此单次发送失败不会由下一轮自动重放。
 
 项目要求 Python 3.11+，通过 `uv_build` 构建。主要验证入口是：
 
