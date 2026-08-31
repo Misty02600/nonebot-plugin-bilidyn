@@ -35,10 +35,12 @@
 ## 主要实现
 
 - [`config.py::CheckConfig`](../../../src/nonebot_plugin_bilidyn/config.py)：公开模式配置和值域。
-- [`runtime/dynamic_source.py`](../../../src/nonebot_plugin_bilidyn/runtime/dynamic_source.py)：两种分页收集器、共同水位和追赶窗口。
-- [`runtime/scheduler.py`](../../../src/nonebot_plugin_bilidyn/runtime/scheduler.py)：模式分流、关注流回退、共同处理与启动或换号关注同步。
+- [`application/dynamic_collection.py`](../../../src/nonebot_plugin_bilidyn/application/dynamic_collection.py)：两种分页收集器、共同水位和追赶窗口。
+- [`application/follow_sync.py`](../../../src/nonebot_plugin_bilidyn/application/follow_sync.py)：已有目标关注同步，以及新凭据持久化前同步。
+- [`bot/polling.py`](../../../src/nonebot_plugin_bilidyn/bot/polling.py)：模式分流、关注流回退、共同处理与主动投递。
 - [`infra/bili_client.py`](../../../src/nonebot_plugin_bilidyn/infra/bili_client.py)：聚合流、关系查询和关注 SDK 适配。
-- [`handlers/command.py`](../../../src/nonebot_plugin_bilidyn/handlers/command.py)：首次全局订阅的关注确认、订阅时间基线，以及新登录凭据的同步后启用。
+- [`bot/handlers/subscriptions.py`](../../../src/nonebot_plugin_bilidyn/bot/handlers/subscriptions.py)：首次全局订阅的关注确认和订阅时间基线。
+- [`bot/handlers/login.py`](../../../src/nonebot_plugin_bilidyn/bot/handlers/login.py)：新登录凭据的同步后启用。
 - [`infra/data_manager.py::DataManager.advance_dynamic_watermarks`](../../../src/nonebot_plugin_bilidyn/infra/data_manager.py)：启动水位批量单调推进。
 
 ## 验证

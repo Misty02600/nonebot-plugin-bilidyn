@@ -53,7 +53,7 @@ def _create_group_event(message: str, group_id: int = 10001) -> GroupMessageEven
 @pytest.mark.asyncio
 async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     """测试插件启动时先推进本地水位，再执行网络步骤并注册任务。"""
-    import nonebot_plugin_bilidyn as plugin
+    from nonebot_plugin_bilidyn.bot import lifecycle
 
     calls: list[str] = []
 
@@ -69,7 +69,7 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
         calls.append("credential")
         return "credential"
 
-    async def fake_refresh_live_room_ids_on_startup(credential):
+    async def fake_refresh_live_room_ids(credential):
         calls.append(f"live-rooms:{credential}")
 
     async def fake_sync_followed_targets(
@@ -85,22 +85,24 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     def fake_setup_scheduler() -> None:
         calls.append("scheduler")
 
-    monkeypatch.setattr(plugin, "data_manager", FakeDataManager())
-    monkeypatch.setattr(plugin.time, "time", lambda: 123)
-    monkeypatch.setattr(plugin, "ensure_credential_valid", fake_ensure_credential_valid)
+    monkeypatch.setattr(lifecycle, "data_manager", FakeDataManager())
+    monkeypatch.setattr(lifecycle.time, "time", lambda: 123)
     monkeypatch.setattr(
-        plugin,
+        lifecycle, "ensure_credential_valid", fake_ensure_credential_valid
+    )
+    monkeypatch.setattr(
+        lifecycle,
         "sync_followed_targets",
         fake_sync_followed_targets,
     )
     monkeypatch.setattr(
-        plugin,
-        "refresh_live_room_ids_on_startup",
-        fake_refresh_live_room_ids_on_startup,
+        lifecycle,
+        "refresh_missing_live_room_ids",
+        fake_refresh_live_room_ids,
     )
-    monkeypatch.setattr(plugin, "setup_scheduler", fake_setup_scheduler)
+    monkeypatch.setattr(lifecycle, "setup_scheduler", fake_setup_scheduler)
 
-    await plugin._startup()
+    await lifecycle.startup()
 
     assert calls == [
         "watermark:123",
@@ -114,7 +116,8 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
 @pytest.mark.asyncio
 async def test_bili_login_command_with_nonebug(app: App, monkeypatch):
     """测试 Alconna 登录子命令会调用二维码登录用例并结束会话。"""
-    from nonebot_plugin_bilidyn import command
+    from nonebot_plugin_bilidyn.bot import matcher
+    from nonebot_plugin_bilidyn.bot.handlers import login
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
 
     credential = CredentialData(sessdata="new-session")
@@ -142,28 +145,28 @@ async def test_bili_login_command_with_nonebug(app: App, monkeypatch):
         assert dynamic_mode == "per_up"
         events.append(("activate", dynamic_mode))
 
-    monkeypatch.setattr(command, "start_qr_login", fake_start_qr_login)
-    monkeypatch.setattr(command.bili_login_cmd, "permission", Permission())
-    monkeypatch.setattr(command.UniMessage, "send", fake_send)
+    monkeypatch.setattr(login, "start_qr_login", fake_start_qr_login)
+    monkeypatch.setattr(matcher.bili_login_cmd, "permission", Permission())
+    monkeypatch.setattr(login.UniMessage, "send", fake_send)
     monkeypatch.setattr(
-        command,
+        login,
         "_wait_for_qr_login_result",
         fake_wait_for_qr_login_result,
     )
     monkeypatch.setattr(
-        command,
+        login,
         "activate_login_credential",
         fake_activate_login_credential,
     )
 
-    async with app.test_matcher([command.bili_cmd, command.bili_login_cmd]) as ctx:
+    async with app.test_matcher([matcher.bili_cmd, matcher.bili_login_cmd]) as ctx:
         adapter = ctx.create_adapter(base=OneBotV11Adapter)
         bot = ctx.create_bot(base=OneBotV11Bot, adapter=adapter, self_id="10000")
         event = _create_private_event("bili login")
 
         ctx.receive_event(bot, event)
         ctx.should_call_send(event, "登录成功!")
-        ctx.should_finished(command.bili_login_cmd)
+        ctx.should_finished(matcher.bili_login_cmd)
 
     assert events == [
         ("start", "20000"),

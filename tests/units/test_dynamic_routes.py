@@ -111,9 +111,12 @@ async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
 @pytest.mark.asyncio
 async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
     """测试逐 UP 路线跨页、正序投递和固定追赶窗口。"""
+    from nonebot_plugin_bilidyn.application import (
+        dynamic_collection as dynamic_collection,
+    )
+    from nonebot_plugin_bilidyn.bot import polling as polling
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.policies import SchedulerPolicy
-    from nonebot_plugin_bilidyn.runtime import dynamic_source, scheduler
 
     targets = [
         TargetState(uid=1, name="UP-1", last_dynamic_ts=70_000),
@@ -163,7 +166,7 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        scheduler,
+        polling,
         "get_scheduler_policy",
         lambda: SchedulerPolicy(
             dynamic_mode="per_up",
@@ -174,26 +177,26 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
             low_speed_multiplier=10,
         ),
     )
-    monkeypatch.setattr(scheduler.time, "time", lambda: 100_000)
-    monkeypatch.setattr(scheduler, "get_credential", lambda: "credential")
-    monkeypatch.setattr(scheduler.data_manager, "get_all_targets", lambda: targets)
-    monkeypatch.setattr(scheduler, "get_user_dynamics_new", fake_fetch)
-    monkeypatch.setattr(scheduler.data_manager, "update_target", fake_update)
+    monkeypatch.setattr(polling.time, "time", lambda: 100_000)
+    monkeypatch.setattr(polling, "get_credential", lambda: "credential")
+    monkeypatch.setattr(polling.data_manager, "get_all_targets", lambda: targets)
+    monkeypatch.setattr(polling, "get_user_dynamics_new", fake_fetch)
+    monkeypatch.setattr(polling.data_manager, "update_target", fake_update)
     monkeypatch.setattr(
-        scheduler.data_manager, "apply_target_profile", lambda *_args, **_kwargs: None
+        polling.data_manager, "apply_target_profile", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        scheduler.data_manager,
+        polling.data_manager,
         "get_group_ids_by_target",
         lambda uid: [f"group-{uid}"],
     )
-    monkeypatch.setattr(scheduler, "_render_or_format", fake_render)
-    monkeypatch.setattr(scheduler, "_send_to_groups", fake_send)
-    monkeypatch.setattr(scheduler.logger, "warning", warnings.append)
-    monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
-    monkeypatch.setattr(dynamic_source.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
+    monkeypatch.setattr(polling, "_send_to_groups", fake_send)
+    monkeypatch.setattr(polling.logger, "warning", warnings.append)
+    monkeypatch.setattr(polling.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(dynamic_collection.asyncio, "sleep", no_sleep)
 
-    await scheduler.check_dynamics()
+    await polling.check_dynamics()
 
     assert fetch_calls == [(1, ""), (1, "next"), (2, "")]
     assert update_calls == [(1, 99_000), (2, 85_000)]
@@ -215,9 +218,12 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
     cursor_anomaly: bool,
 ):
     """测试关注流过滤、游标重置和异常时逐 UP 兜底。"""
+    from nonebot_plugin_bilidyn.application import (
+        dynamic_collection as dynamic_collection,
+    )
+    from nonebot_plugin_bilidyn.bot import polling as polling
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.policies import SchedulerPolicy
-    from nonebot_plugin_bilidyn.runtime import dynamic_source, scheduler
 
     targets = [TargetState(uid=1, name="UP-1", last_dynamic_ts=90)]
     if not cursor_anomaly:
@@ -276,7 +282,7 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         return None
 
     monkeypatch.setattr(
-        scheduler,
+        polling,
         "get_scheduler_policy",
         lambda: SchedulerPolicy(
             dynamic_mode="follow_feed",
@@ -287,27 +293,27 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
             low_speed_multiplier=10,
         ),
     )
-    monkeypatch.setattr(scheduler.time, "time", lambda: 100)
-    monkeypatch.setattr(scheduler, "get_credential", lambda: "credential")
-    monkeypatch.setattr(scheduler.data_manager, "get_all_targets", lambda: targets)
-    monkeypatch.setattr(scheduler, "get_followed_dynamic_feed", fake_feed)
-    monkeypatch.setattr(scheduler, "get_user_dynamics_new", fake_per_up)
-    monkeypatch.setattr(scheduler.data_manager, "update_target", fake_update)
+    monkeypatch.setattr(polling.time, "time", lambda: 100)
+    monkeypatch.setattr(polling, "get_credential", lambda: "credential")
+    monkeypatch.setattr(polling.data_manager, "get_all_targets", lambda: targets)
+    monkeypatch.setattr(polling, "get_followed_dynamic_feed", fake_feed)
+    monkeypatch.setattr(polling, "get_user_dynamics_new", fake_per_up)
+    monkeypatch.setattr(polling.data_manager, "update_target", fake_update)
     monkeypatch.setattr(
-        scheduler.data_manager, "apply_target_profile", lambda *_args, **_kwargs: None
+        polling.data_manager, "apply_target_profile", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        scheduler.data_manager, "get_group_ids_by_target", lambda uid: [str(uid)]
+        polling.data_manager, "get_group_ids_by_target", lambda uid: [str(uid)]
     )
-    monkeypatch.setattr(scheduler, "_render_or_format", fake_render)
-    monkeypatch.setattr(scheduler, "_send_to_groups", fake_send)
-    monkeypatch.setattr(scheduler.logger, "warning", warnings.append)
-    monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
-    monkeypatch.setattr(dynamic_source.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
+    monkeypatch.setattr(polling, "_send_to_groups", fake_send)
+    monkeypatch.setattr(polling.logger, "warning", warnings.append)
+    monkeypatch.setattr(polling.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(dynamic_collection.asyncio, "sleep", no_sleep)
 
-    await scheduler.check_dynamics()
+    await polling.check_dynamics()
     if not cursor_anomaly:
-        await scheduler.check_dynamics()
+        await polling.check_dynamics()
 
     if cursor_anomaly:
         assert feed_offsets == [None, 10]
@@ -324,9 +330,9 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
 @pytest.mark.asyncio
 async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
     """测试关注流缺少凭据时不会请求聚合流或逐 UP 接口。"""
+    from nonebot_plugin_bilidyn.bot import polling as polling
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.policies import SchedulerPolicy
-    from nonebot_plugin_bilidyn.runtime import scheduler
 
     warnings: list[str] = []
 
@@ -334,7 +340,7 @@ async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
         pytest.fail("缺少凭据时不应发起动态请求")
 
     monkeypatch.setattr(
-        scheduler,
+        polling,
         "get_scheduler_policy",
         lambda: SchedulerPolicy(
             dynamic_mode="follow_feed",
@@ -345,17 +351,17 @@ async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
             low_speed_multiplier=10,
         ),
     )
-    monkeypatch.setattr(scheduler, "get_credential", lambda: None)
+    monkeypatch.setattr(polling, "get_credential", lambda: None)
     monkeypatch.setattr(
-        scheduler.data_manager,
+        polling.data_manager,
         "get_all_targets",
         lambda: [TargetState(uid=1, name="UP-1", last_dynamic_ts=100)],
     )
-    monkeypatch.setattr(scheduler, "collect_followed_dynamic_pages", unexpected_call)
-    monkeypatch.setattr(scheduler, "_check_per_up_targets", unexpected_call)
-    monkeypatch.setattr(scheduler.logger, "warning", warnings.append)
+    monkeypatch.setattr(polling, "collect_followed_dynamic_pages", unexpected_call)
+    monkeypatch.setattr(polling, "_check_per_up_targets", unexpected_call)
+    monkeypatch.setattr(polling.logger, "warning", warnings.append)
 
-    await scheduler.check_dynamics()
+    await polling.check_dynamics()
 
     assert len(warnings) == 1
     assert "stop_reason=missing_credential" in warnings[0]
@@ -370,8 +376,11 @@ async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
 async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     """测试首次关注、复用、失败回滚和启动关注失败边界。"""
     from nonebot_plugin_bilidyn.application import follow_sync
+    from nonebot_plugin_bilidyn.bot import matcher
+    from nonebot_plugin_bilidyn.bot.handlers import (
+        subscriptions as subscription_handlers,
+    )
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.handlers import command
     from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
     if case == "startup_follow_failure":
@@ -447,26 +456,34 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     async def fake_finish(message=""):
         raise FinishSignal(message)
 
-    async def fake_resolve(_query: str, *, group_id: str | None):
+    async def fake_resolve(
+        _query: str,
+        *,
+        group_id: str | None,
+    ):
         assert group_id == current_group[0]
         return 1
 
-    monkeypatch.setattr(command, "data_manager", FakeDataManager())
+    monkeypatch.setattr(subscription_handlers, "data_manager", FakeDataManager())
     monkeypatch.setattr(
-        command,
-        "_bind_current_group_target",
+        subscription_handlers,
+        "bind_current_group_target",
         lambda *_args, **_kwargs: current_group[0],
     )
-    monkeypatch.setattr(command, "_fetch_target_state", fake_fetch)
-    monkeypatch.setattr(command, "get_credential", lambda: "credential")
-    monkeypatch.setattr(command, "ensure_user_followed", fake_ensure)
-    monkeypatch.setattr(command, "_resolve_uid_input_or_finish", fake_resolve)
-    monkeypatch.setattr(command.bili_sub_cmd, "finish", fake_finish)
-    monkeypatch.setattr(command.bili_unsub_cmd, "finish", fake_finish)
-    monkeypatch.setattr(command.logger, "exception", lambda _message: None)
+    monkeypatch.setattr(subscription_handlers, "_fetch_target_state", fake_fetch)
+    monkeypatch.setattr(subscription_handlers, "get_credential", lambda: "credential")
+    monkeypatch.setattr(subscription_handlers, "ensure_user_followed", fake_ensure)
+    monkeypatch.setattr(
+        subscription_handlers, "resolve_uid_input_or_finish", fake_resolve
+    )
+    monkeypatch.setattr(matcher.bili_sub_cmd, "finish", fake_finish)
+    monkeypatch.setattr(matcher.bili_unsub_cmd, "finish", fake_finish)
+    monkeypatch.setattr(
+        subscription_handlers.logger, "exception", lambda _message: None
+    )
 
     with pytest.raises(FinishSignal):
-        await command.handle_sub(
+        await subscription_handlers.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
             DynamicRoutePolicy(dynamic_mode="follow_feed"),
@@ -481,7 +498,7 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
 
     current_group[0] = "group-2"
     with pytest.raises(FinishSignal):
-        await command.handle_sub(
+        await subscription_handlers.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
             DynamicRoutePolicy(dynamic_mode="follow_feed"),
@@ -492,7 +509,7 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     for group_id in ("group-1", "group-2"):
         current_group[0] = group_id
         with pytest.raises(FinishSignal):
-            await command.handle_unsub(
+            await subscription_handlers.handle_unsub(
                 SimpleNamespace(),
                 SimpleNamespace(),
                 uid=SimpleNamespace(result="1"),

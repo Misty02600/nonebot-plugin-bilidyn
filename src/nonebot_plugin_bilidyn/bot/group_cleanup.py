@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -12,9 +11,6 @@ from nonebot_plugin_alconna.uniseg import Target
 from nonebot_plugin_uninfo import SceneType, get_interface
 
 from ..infra.data_manager import data_manager
-
-_stale_warning_cache: dict[str, float] = {}
-_STALE_WARNING_TTL_SECONDS = 3600.0
 
 
 @dataclass(slots=True)
@@ -155,45 +151,6 @@ async def scan_stale_group_ids(
         skipped_group_ids=sorted(skipped_group_ids),
         available_self_ids=sorted(available_self_ids),
     )
-
-
-async def split_sendable_and_stale_group_ids(
-    group_ids: Iterable[str],
-    *,
-    accessible_group_ids_by_self_id: dict[str, set[str]] | None = None,
-) -> tuple[list[str], list[str]]:
-    """拆分出当前可发送和确定失效的群号。"""
-    ordered_group_ids = [str(group_id) for group_id in group_ids]
-    accessible = accessible_group_ids_by_self_id
-    if accessible is None:
-        accessible = await get_accessible_group_ids_by_self_id()
-
-    sendable: list[str] = []
-    stale: list[str] = []
-
-    for group_id in ordered_group_ids:
-        target = _resolve_checkable_target(group_id)
-        if target is None:
-            sendable.append(group_id)
-            continue
-        self_id = str(target.self_id)
-        group_list = accessible.get(self_id)
-        if group_list is None or target.id in group_list:
-            sendable.append(group_id)
-            continue
-        stale.append(group_id)
-
-    return sendable, stale
-
-
-def should_warn_stale_group(group_id: str) -> bool:
-    """判断当前是否需要再次记录失效群警告。"""
-    now = time.time()
-    last_warning = _stale_warning_cache.get(group_id)
-    if last_warning is not None and now - last_warning < _STALE_WARNING_TTL_SECONDS:
-        return False
-    _stale_warning_cache[group_id] = now
-    return True
 
 
 def cleanup_stale_groups(group_ids: Iterable[str]) -> tuple[int, int]:
