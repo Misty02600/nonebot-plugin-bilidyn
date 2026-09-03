@@ -12,6 +12,14 @@ async def test_plugin_metadata(app: App):
 
     assert __plugin_meta__.name == "B站动态订阅"
     assert __plugin_meta__.type == "application"
+    assert __plugin_meta__.supported_adapters == {
+        "nonebot.adapters.discord",
+        "nonebot.adapters.feishu",
+        "nonebot.adapters.milky",
+        "nonebot.adapters.onebot.v11",
+        "nonebot.adapters.qq",
+        "nonebot.adapters.telegram",
+    }
 
 
 @pytest.mark.asyncio
@@ -33,78 +41,6 @@ async def test_help_handler_returns_text(monkeypatch):
         await handle_help()
 
     assert exc_info.value.args == (USAGE_TEXT,)
-
-
-@pytest.mark.asyncio
-async def test_group_admin_or_superuser_requires_group(monkeypatch):
-    """测试组合权限即使是超管，也必须在群聊里才允许 sub/unsub。"""
-    from nonebot_plugin_bilidyn.bot.matcher import _group_admin_or_superuser
-
-    async def fake_group(_bot, _event):
-        return False
-
-    async def fake_superuser(_bot, _event):
-        return True
-
-    async def fake_admin_permission(_bot, _event):
-        return True
-
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.matcher.GROUP",
-        fake_group,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.matcher.SUPERUSER",
-        fake_superuser,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.matcher.ADMIN",
-        lambda: fake_admin_permission,
-    )
-
-    allowed = await _group_admin_or_superuser(
-        SimpleNamespace(),
-        SimpleNamespace(),
-        SimpleNamespace(),
-    )
-
-    assert allowed is False
-
-
-@pytest.mark.asyncio
-async def test_group_admin_or_superuser_allows_group_admin(monkeypatch):
-    """测试组合权限允许群管理员通过。"""
-    from nonebot_plugin_bilidyn.bot.matcher import _group_admin_or_superuser
-
-    async def fake_group(_bot, _event):
-        return True
-
-    async def fake_superuser(_bot, _event):
-        return False
-
-    async def fake_admin_permission(_bot, _event):
-        return True
-
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.matcher.GROUP",
-        fake_group,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.matcher.SUPERUSER",
-        fake_superuser,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.matcher.ADMIN",
-        lambda: fake_admin_permission,
-    )
-
-    allowed = await _group_admin_or_superuser(
-        SimpleNamespace(),
-        SimpleNamespace(),
-        SimpleNamespace(),
-    )
-
-    assert allowed is True
 
 
 def test_bili_command_supports_remaining_aliases():
@@ -136,24 +72,34 @@ def test_bili_command_supports_remaining_aliases():
     assert atall_result.matched is False
 
 
-def test_resolve_group_target_matches_current_group_only(monkeypatch, tmp_path):
-    """测试名称匹配只在当前群订阅中进行，不回退到其他群。"""
+def test_resolve_target_matches_current_ref_only(monkeypatch, tmp_path):
+    """测试名称匹配只在当前订阅归属中进行。"""
+    from nonebot_plugin_uniref import SceneKind, SceneRef
+
     from nonebot_plugin_bilidyn.bot.target_resolution import (
         resolve_subscription_target,
     )
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    first_ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
+    second_ref = SceneRef("QQClient", SceneKind.GROUP, "10002")
     manager = DataManager(tmp_path)
-    manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
-    manager.add_group_subscription("10002", TargetState(uid=2, name="隔壁主播"))
+    manager.add_destination_subscription(
+        first_ref,
+        TargetState(uid=1, name="测试UP"),
+    )
+    manager.add_destination_subscription(
+        second_ref,
+        TargetState(uid=2, name="隔壁主播"),
+    )
 
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.target_resolution.data_manager", manager
     )
 
-    matched = resolve_subscription_target("测试UP", group_id="10001")
-    missing = resolve_subscription_target("隔壁主播", group_id="10001")
+    matched = resolve_subscription_target("测试UP", ref=first_ref)
+    missing = resolve_subscription_target("隔壁主播", ref=first_ref)
 
     assert matched.uid == 1
     assert missing.uid is None
@@ -165,72 +111,103 @@ def test_resolve_group_target_returns_candidates_for_ambiguous_names(
     monkeypatch, tmp_path
 ):
     """测试多个接近候选时会返回列表而不是直接自动选中。"""
+    from nonebot_plugin_uniref import SceneKind, SceneRef
+
     from nonebot_plugin_bilidyn.bot.target_resolution import (
         resolve_subscription_target,
     )
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
     manager = DataManager(tmp_path)
-    manager.add_group_subscription("10001", TargetState(uid=1, name="测试UP"))
-    manager.add_group_subscription("10001", TargetState(uid=2, name="测试UP备份"))
+    manager.add_destination_subscription(
+        ref,
+        TargetState(uid=1, name="测试UP"),
+    )
+    manager.add_destination_subscription(
+        ref,
+        TargetState(uid=2, name="测试UP备份"),
+    )
 
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.target_resolution.data_manager", manager
     )
 
-    result = resolve_subscription_target("测试UP", group_id="10001")
+    result = resolve_subscription_target("测试UP", ref=ref)
 
     assert result.uid == 1
 
-    ambiguous = resolve_subscription_target("测试", group_id="10001")
+    ambiguous = resolve_subscription_target("测试", ref=ref)
 
     assert ambiguous.uid is None
     assert len(ambiguous.candidates) >= 2
     assert {candidate.uid for candidate in ambiguous.candidates[:2]} == {1, 2}
 
 
-def test_bind_current_group_target_binds_runtime_target(monkeypatch):
-    """测试群聊中会同步绑定当前群的推送目标。"""
-    from nonebot_plugin_bilidyn.bot.scene import bind_current_group_target
+def test_resolve_subscription_context_uses_uniref_capability(monkeypatch):
+    """测试文本频道由 UniRef 的实际解析和发送能力决定是否可订阅。"""
+    from nonebot_plugin_uninfo import SceneType
+    from nonebot_plugin_uniref import SceneKind, SceneRef
 
-    bind_calls: list[tuple[str, object]] = []
+    from nonebot_plugin_bilidyn.bot.scene import resolve_subscription_context
+
+    ref = SceneRef("FuturePlatform", SceneKind.CHANNEL_TEXT, "channel-1")
+    bot = SimpleNamespace(
+        self_id="bot-1",
+        adapter=SimpleNamespace(get_name=lambda: "Future Adapter"),
+    )
+    session = SimpleNamespace(scene=SimpleNamespace(type=SceneType.CHANNEL_TEXT))
+    target_calls: list[tuple[object, object]] = []
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.scene.resolve_group_id",
-        lambda session: "10001",
+        "nonebot_plugin_bilidyn.bot.scene.get_scene_ref",
+        lambda *_args: ref,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.scene.get_target",
-        lambda event, bot: "target",
+        "nonebot_plugin_bilidyn.bot.scene.ref_to_target",
+        lambda actual_ref, *, bot: target_calls.append((actual_ref, bot)),
     )
+
+    context = resolve_subscription_context(bot, session, SimpleNamespace())
+
+    assert context.ref == ref
+    assert context.label == "当前频道"
+    assert target_calls == [(ref, bot)]
+
+
+def test_resolve_subscription_context_rejects_unroutable_scene(monkeypatch):
+    """测试 UniRef 暂时无法发送的场景走统一的不支持提示。"""
+    from nonebot_plugin_uninfo import SceneType
+    from nonebot_plugin_uniref import SceneKind, SceneRef, TargetUnavailableError
+
+    from nonebot_plugin_bilidyn.bot.scene import (
+        SubscriptionSceneError,
+        resolve_subscription_context,
+    )
+
+    ref = SceneRef("FuturePlatform", SceneKind.CHANNEL_TEXT, "channel-1")
+    bot = SimpleNamespace(
+        self_id="bot-1",
+        adapter=SimpleNamespace(get_name=lambda: "Future Adapter"),
+    )
+    session = SimpleNamespace(scene=SimpleNamespace(type=SceneType.CHANNEL_TEXT))
+
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.scene.data_manager.bind_group_target",
-        lambda group_id, target: bind_calls.append((group_id, target)),
+        "nonebot_plugin_bilidyn.bot.scene.get_scene_ref",
+        lambda *_args: ref,
     )
 
-    group_id = bind_current_group_target(
-        SimpleNamespace(), SimpleNamespace(), SimpleNamespace()
-    )
-
-    assert group_id == "10001"
-    assert bind_calls == [("10001", "target")]
-
-
-def test_bind_current_group_target_returns_none_in_private(monkeypatch):
-    """测试私聊中不会绑定群推送目标。"""
-    from nonebot_plugin_bilidyn.bot.scene import bind_current_group_target
+    def fail_to_build_target(*_args, **_kwargs):
+        raise TargetUnavailableError("not routable yet")
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.scene.resolve_group_id",
-        lambda session: None,
+        "nonebot_plugin_bilidyn.bot.scene.ref_to_target",
+        fail_to_build_target,
     )
 
-    group_id = bind_current_group_target(
-        SimpleNamespace(), SimpleNamespace(), SimpleNamespace()
-    )
-
-    assert group_id is None
+    with pytest.raises(SubscriptionSceneError, match="当前会话暂不支持订阅"):
+        resolve_subscription_context(bot, session, SimpleNamespace())
 
 
 def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
@@ -413,37 +390,216 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_data_manager_operations(tmp_path):
-    """测试 DataManager 的群订阅增删。"""
-    from nonebot_plugin_alconna.uniseg import Target
+    """测试统一订阅归属的增删。"""
+    from nonebot_plugin_uniref import SceneKind, SceneRef
 
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
     manager = DataManager(tmp_path)
     target = TargetState(
         uid=12345, name="test_up", live_room_id=67890, last_dynamic_ts=100
     )
 
-    assert manager.add_group_subscription("10001", target)
-    assert not manager.add_group_subscription("10001", target)
+    assert manager.add_destination_subscription(ref, target)
+    assert not manager.add_destination_subscription(ref, target)
 
-    subs = manager.list_group_subscriptions("10001")
+    subs = manager.list_destination_subscriptions(ref)
     assert len(subs) == 1
     assert subs[0][0].uid == 12345
     assert subs[0][0].name == "test_up"
 
-    manager.bind_group_target("10001", Target.group("10001"))
-    push_target = manager.get_group_target("10001")
-    assert push_target is not None
-    assert push_target.id == "10001"
-
-    saved_sub = manager.get_group_subscription("10001", 12345)
+    saved_sub = manager.get_destination_subscription(ref, 12345)
     assert saved_sub is not None
     assert saved_sub.uid == 12345
 
-    assert manager.remove_group_subscription("10001", 12345)
-    assert not manager.remove_group_subscription("10001", 12345)
-    assert manager.list_group_subscriptions("10001") == []
+    assert manager.remove_destination_subscription(ref, 12345)
+    assert not manager.remove_destination_subscription(ref, 12345)
+    assert manager.list_destination_subscriptions(ref) == []
+
+
+def test_data_manager_persists_user_ref_subscriptions(tmp_path):
+    """测试私聊订阅按 UserRef 隔离，并能从磁盘恢复。"""
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+
+    first_user = UserRef(namespace="QQClient", id="10001")
+    second_user = UserRef(namespace="Telegram", id="10001")
+    target = TargetState(uid=12345, name="test_up")
+    manager = DataManager(tmp_path)
+
+    assert manager.add_destination_subscription(first_user, target)
+    assert not manager.add_destination_subscription(first_user, target)
+    assert manager.list_destination_subscriptions(second_user) == []
+
+    restored = DataManager(tmp_path)
+    assert restored.get_destination_refs_by_target(12345) == [first_user]
+    assert restored.list_destination_subscriptions(first_user)[0][0].uid == 12345
+
+    assert restored.remove_destination_subscription(first_user, 12345)
+    assert restored.get_destination_refs_by_target(12345) == []
+    assert restored.get_target(12345) is None
+
+
+def test_duplicate_subscription_repairs_missing_target(tmp_path):
+    """测试已有关系不会阻止修复丢失的目标状态。"""
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+
+    ref = UserRef("QQClient", "10001")
+    manager = DataManager(tmp_path)
+    manager.add_destination_subscription(
+        ref,
+        TargetState(uid=12345, name="old-name"),
+    )
+
+    manager._targets.pop("12345")
+    manager.save_targets()
+
+    assert not manager.add_destination_subscription(
+        ref,
+        TargetState(uid=12345, name="new-name"),
+    )
+    repaired = manager.get_target(12345)
+    assert repaired is not None
+    assert repaired.name == "new-name"
+
+
+def test_uniref_private_route_roundtrip():
+    """测试项目依赖的 UniRef 编解码和私聊路由契约。"""
+    from nonebot_plugin_alconna.uniseg import SerializeFailed
+    from nonebot_plugin_uniref import (
+        TargetUnavailableError,
+        UserRef,
+        decode_ref,
+        encode_ref,
+        ref_to_target,
+    )
+
+    ref = UserRef(namespace="QQClient", id="10001")
+
+    assert decode_ref(encode_ref(ref)) == ref
+    target = ref_to_target(ref)
+    assert target.id == "10001"
+    assert target.private is True
+    assert target.channel is False
+    assert target.selector is not None
+    assert issubclass(TargetUnavailableError, SerializeFailed)
+
+
+@pytest.mark.asyncio
+async def test_private_subscription_uses_user_ref(monkeypatch):
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.bot import matcher
+    from nonebot_plugin_bilidyn.bot.handlers import subscriptions
+    from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
+
+    user_ref = UserRef(namespace="QQClient", id="10001")
+    context = SubscriptionContext(user_ref, "当前私聊")
+    target = TargetState(uid=12345, name="test_up")
+    saved: list[tuple[UserRef, int]] = []
+
+    class FinishSignal(Exception):
+        pass
+
+    class FakeDataManager:
+        def has_target_subscribers(self, _uid: int):
+            return False
+
+        def add_destination_subscription(
+            self,
+            ref: UserRef,
+            saved_target: TargetState,
+        ) -> bool:
+            saved.append((ref, saved_target.uid))
+            return True
+
+    async def fake_fetch(_uid: int) -> TargetState:
+        return target
+
+    async def fake_finish(message=""):
+        raise FinishSignal(message)
+
+    monkeypatch.setattr(subscriptions, "data_manager", FakeDataManager())
+    monkeypatch.setattr(
+        subscriptions,
+        "resolve_subscription_context",
+        lambda *_args: context,
+    )
+    monkeypatch.setattr(subscriptions, "_fetch_target_state", fake_fetch)
+    monkeypatch.setattr(matcher.bili_sub_cmd, "finish", fake_finish)
+
+    with pytest.raises(FinishSignal, match="已订阅 test_up"):
+        await subscriptions.handle_sub(
+            SimpleNamespace(),
+            SimpleNamespace(),
+            DynamicRoutePolicy(dynamic_mode="per_up"),
+            uid=SimpleNamespace(result=12345),
+            session=SimpleNamespace(),
+        )
+
+    assert saved == [(user_ref, 12345)]
+
+
+@pytest.mark.asyncio
+async def test_channel_subscription_uses_scene_ref(monkeypatch):
+    """测试可路由文本频道与其他订阅归属共用保存路径。"""
+    from nonebot_plugin_uniref import SceneKind, SceneRef
+
+    from nonebot_plugin_bilidyn.bot import matcher
+    from nonebot_plugin_bilidyn.bot.handlers import subscriptions
+    from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
+
+    ref = SceneRef("Discord", SceneKind.CHANNEL_TEXT, "channel-1")
+    context = SubscriptionContext(ref, "当前频道")
+    saved: list[tuple[object, int]] = []
+
+    class FinishSignal(Exception):
+        pass
+
+    class FakeDataManager:
+        def has_target_subscribers(self, _uid: int):
+            return False
+
+        def add_destination_subscription(self, actual_ref, target):
+            saved.append((actual_ref, target.uid))
+            return True
+
+    async def fake_finish(message=""):
+        raise FinishSignal(message)
+
+    async def fake_fetch(uid: int):
+        return TargetState(uid=uid, name="test_up")
+
+    monkeypatch.setattr(subscriptions, "data_manager", FakeDataManager())
+    monkeypatch.setattr(
+        subscriptions,
+        "resolve_subscription_context",
+        lambda *_args: context,
+    )
+    monkeypatch.setattr(subscriptions, "_fetch_target_state", fake_fetch)
+    monkeypatch.setattr(matcher.bili_sub_cmd, "finish", fake_finish)
+
+    with pytest.raises(FinishSignal, match="已订阅 test_up"):
+        await subscriptions.handle_sub(
+            SimpleNamespace(),
+            SimpleNamespace(),
+            DynamicRoutePolicy(dynamic_mode="per_up"),
+            uid=SimpleNamespace(result=12345),
+            session=SimpleNamespace(),
+        )
+
+    assert saved == [(ref, 12345)]
 
 
 def test_data_manager_update_target_coerces_runtime_numeric_fields(tmp_path):
@@ -470,71 +626,88 @@ def test_data_manager_update_target_coerces_runtime_numeric_fields(tmp_path):
     assert target.live_start_ts == 456
 
 
-def test_serialized_target_from_target_persists_enum_values():
-    """测试持久化 Target 时会写入规范的枚举值。"""
-    from nonebot_plugin_alconna.uniseg import Target
-    from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter, SupportScope
+def test_destination_save_failure_is_retryable(monkeypatch, tmp_path):
+    """测试归属保存失败后不会留下无法通过重试修复的订阅。"""
+    from nonebot_plugin_uniref import UserRef
 
-    from nonebot_plugin_bilidyn.core.data_models import SerializedTarget
-
-    serialized = SerializedTarget.from_target(
-        Target(
-            "10001",
-            self_id="30001",
-            scope=SupportScope.qq_client,
-            adapter=SupportAdapter.onebot11,
-        )
-    )
-
-    assert serialized.scope == "QQClient"
-    assert serialized.adapter == "OneBot V11"
-    restored = serialized.to_target()
-    assert restored.scope == "QQClient"
-    assert restored.adapter == "OneBot V11"
-
-
-def test_data_manager_delete_group_removes_group_file_and_unused_target(tmp_path):
-    """测试删除群配置时会同时清理无引用的目标状态。"""
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    ref = UserRef("QQClient", "10001")
+    target = TargetState(uid=12345, name="test_up")
     manager = DataManager(tmp_path)
-    manager.add_group_subscription("10001", TargetState(uid=12345, name="test_up"))
+    original_save = manager.save_destinations
 
-    assert manager.group_exists("10001")
+    def fail_save():
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(manager, "save_destinations", fail_save)
+    with pytest.raises(OSError, match="disk unavailable"):
+        manager.add_destination_subscription(ref, target)
+
+    assert manager.get_destination(ref) is None
     assert manager.get_target(12345) is not None
+    assert manager.get_all_targets() == []
 
-    assert manager.delete_group("10001")
-    assert not manager.group_exists("10001")
-    assert manager.get_target(12345) is None
-    assert not manager.delete_group("10001")
+    monkeypatch.setattr(manager, "save_destinations", original_save)
+    assert manager.add_destination_subscription(ref, target)
+    assert manager.get_all_targets() == [target]
+
+
+def test_delete_destination_removes_only_unused_targets(tmp_path):
+    """测试删除归属时只回收不再被其他归属引用的目标。"""
+    from nonebot_plugin_uniref import SceneKind, SceneRef
+
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+
+    first_ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
+    second_ref = SceneRef("QQClient", SceneKind.GROUP, "10002")
+    manager = DataManager(tmp_path)
+    manager.add_destination_subscription(
+        first_ref,
+        TargetState(uid=1, name="A"),
+    )
+    manager.add_destination_subscription(
+        first_ref,
+        TargetState(uid=2, name="B"),
+    )
+    manager.add_destination_subscription(
+        second_ref,
+        TargetState(uid=2, name="B"),
+    )
+
+    assert manager.delete_destination(first_ref)
+    assert manager.get_destination(first_ref) is None
+    assert manager.get_target(1) is None
+    assert manager.get_target(2) is not None
+    assert not manager.delete_destination(first_ref)
 
 
 @pytest.mark.asyncio
-async def test_scan_stale_group_ids_uses_group_scene_intersection(
+async def test_scan_stale_group_refs_uses_group_scene_intersection(
     monkeypatch, tmp_path
 ):
     """测试失效群扫描会按当前可访问的群场景求差集。"""
-    from nonebot_plugin_alconna.uniseg import Target
-    from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
     from nonebot_plugin_uninfo import Scene, SceneType
+    from nonebot_plugin_uniref import SceneKind, SceneRef
 
     from nonebot_plugin_bilidyn.bot.group_cleanup import (
-        scan_stale_group_ids,
+        scan_stale_group_refs,
     )
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    first_ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
+    second_ref = SceneRef("QQClient", SceneKind.GROUP, "10002")
     manager = DataManager(tmp_path)
-    manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
-    manager.add_group_subscription("10002", TargetState(uid=2, name="B"))
-    manager.bind_group_target(
-        "10001",
-        Target("10001", self_id="30001", adapter=SupportAdapter.onebot11),
+    manager.add_destination_subscription(
+        first_ref,
+        TargetState(uid=1, name="A"),
     )
-    manager.bind_group_target(
-        "10002",
-        Target("10002", self_id="30001", adapter=SupportAdapter.onebot11),
+    manager.add_destination_subscription(
+        second_ref,
+        TargetState(uid=2, name="B"),
     )
 
     class FakeBot:
@@ -582,41 +755,101 @@ async def test_scan_stale_group_ids_uses_group_scene_intersection(
         lambda bot: fake_interface,
     )
 
-    report = await scan_stale_group_ids(force_refresh=True)
+    report = await scan_stale_group_refs(force_refresh=True)
 
-    assert report.available_self_ids == ["30001"]
-    assert report.checkable_group_ids == ["10001", "10002"]
-    assert report.checked_group_ids == ["10001", "10002"]
-    assert report.stale_group_ids == ["10002"]
-    assert report.skipped_group_ids == []
+    assert report.checked_refs == [first_ref, second_ref]
+    assert report.stale_refs == [second_ref]
+    assert report.skipped_refs == []
     assert FakeFetcher.clean_calls == 1
     assert FakeFetcher.query_scenes_calls == [("30001", SceneType.GROUP, None)]
     assert FakeFetcher.query_scene_calls == []
 
 
 @pytest.mark.asyncio
-async def test_scan_stale_group_ids_falls_back_to_query_scene(monkeypatch, tmp_path):
-    """测试批量群场景查询不可用时，会按单群回退检查。"""
-    from nonebot_plugin_alconna.uniseg import Target
-    from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
+async def test_scan_stale_group_refs_accepts_any_compatible_bot(monkeypatch, tmp_path):
+    """测试同一命名空间内任一兼容 Bot 可访问时不会把群判为失效。"""
     from nonebot_plugin_uninfo import Scene, SceneType
+    from nonebot_plugin_uniref import SceneKind, SceneRef
+
+    from nonebot_plugin_bilidyn.bot.group_cleanup import scan_stale_group_refs
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+
+    ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
+    manager = DataManager(tmp_path)
+    manager.add_destination_subscription(ref, TargetState(uid=1, name="A"))
+
+    class FakeBot:
+        def __init__(self, self_id: str, adapter_name: str):
+            self.self_id = self_id
+            self.adapter = SimpleNamespace(get_name=lambda: adapter_name)
+
+    class FakeFetcher:
+        def __init__(self, group_ids: set[str]):
+            self.group_ids = group_ids
+
+        def clean(self):
+            return None
+
+        async def query_scenes(
+            self, bot, scene_type: SceneType | None = None, *, parent_scene_id=None
+        ):
+            for group_id in self.group_ids:
+                yield Scene(id=group_id, type=SceneType.GROUP, name=group_id)
+
+        async def query_scene(self, *_args, **_kwargs):
+            raise AssertionError("should reuse batch scene mapping")
+
+    onebot = FakeBot("onebot", "OneBot V11")
+    milky = FakeBot("milky", "Milky")
+    discord = FakeBot("discord", "Discord")
+    interfaces = {
+        "onebot": SimpleNamespace(fetcher=FakeFetcher(set())),
+        "milky": SimpleNamespace(fetcher=FakeFetcher({"10001"})),
+    }
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.group_cleanup.data_manager",
+        manager,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.group_cleanup._iter_active_bots",
+        lambda: [onebot, milky, discord],
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.group_cleanup.get_interface",
+        lambda bot: interfaces[bot.self_id],
+    )
+
+    report = await scan_stale_group_refs()
+
+    assert report.checked_refs == [ref]
+    assert report.stale_refs == []
+    assert report.skipped_refs == []
+
+
+@pytest.mark.asyncio
+async def test_scan_stale_group_refs_falls_back_to_query_scene(monkeypatch, tmp_path):
+    """测试批量群场景查询不可用时，会按单群回退检查。"""
+    from nonebot_plugin_uninfo import Scene, SceneType
+    from nonebot_plugin_uniref import SceneKind, SceneRef
 
     from nonebot_plugin_bilidyn.bot.group_cleanup import (
-        scan_stale_group_ids,
+        scan_stale_group_refs,
     )
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    first_ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
+    second_ref = SceneRef("QQClient", SceneKind.GROUP, "10002")
     manager = DataManager(tmp_path)
-    manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
-    manager.add_group_subscription("10002", TargetState(uid=2, name="B"))
-    manager.bind_group_target(
-        "10001",
-        Target("10001", self_id="30001", adapter=SupportAdapter.onebot11),
+    manager.add_destination_subscription(
+        first_ref,
+        TargetState(uid=1, name="A"),
     )
-    manager.bind_group_target(
-        "10002",
-        Target("10002", self_id="30001", adapter=SupportAdapter.onebot11),
+    manager.add_destination_subscription(
+        second_ref,
+        TargetState(uid=2, name="B"),
     )
 
     class FakeBot:
@@ -663,34 +896,31 @@ async def test_scan_stale_group_ids_falls_back_to_query_scene(monkeypatch, tmp_p
         lambda bot: fake_interface,
     )
 
-    report = await scan_stale_group_ids(force_refresh=True)
+    report = await scan_stale_group_refs(force_refresh=True)
 
-    assert report.available_self_ids == ["30001"]
-    assert report.checkable_group_ids == ["10001", "10002"]
-    assert report.checked_group_ids == ["10001", "10002"]
-    assert report.stale_group_ids == ["10002"]
-    assert report.skipped_group_ids == []
+    assert report.checked_refs == [first_ref, second_ref]
+    assert report.stale_refs == [second_ref]
+    assert report.skipped_refs == []
     assert FakeFetcher.query_scenes_calls == 1
     assert FakeFetcher.query_scene_calls == ["10001", "10002"]
 
 
 @pytest.mark.asyncio
-async def test_scan_stale_group_ids_skips_groups_without_active_bot(
+async def test_scan_stale_group_refs_skips_groups_without_active_bot(
     monkeypatch, tmp_path
 ):
     """测试当前没有对应在线 Bot 时群配置只会被跳过，不会误删。"""
-    from nonebot_plugin_alconna.uniseg import Target
-    from nonebot_plugin_alconna.uniseg.constraint import SupportAdapter
+    from nonebot_plugin_uniref import SceneKind, SceneRef
 
-    from nonebot_plugin_bilidyn.bot.group_cleanup import scan_stale_group_ids
+    from nonebot_plugin_bilidyn.bot.group_cleanup import scan_stale_group_refs
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
     manager = DataManager(tmp_path)
-    manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
-    manager.bind_group_target(
-        "10001",
-        Target("10001", self_id="30001", adapter=SupportAdapter.onebot11),
+    manager.add_destination_subscription(
+        ref,
+        TargetState(uid=1, name="A"),
     )
 
     monkeypatch.setattr(
@@ -702,50 +932,54 @@ async def test_scan_stale_group_ids_skips_groups_without_active_bot(
         lambda: [],
     )
 
-    report = await scan_stale_group_ids(force_refresh=True)
+    report = await scan_stale_group_refs(force_refresh=True)
 
-    assert report.available_self_ids == []
-    assert report.checkable_group_ids == ["10001"]
-    assert report.checked_group_ids == []
-    assert report.stale_group_ids == []
-    assert report.skipped_group_ids == ["10001"]
+    assert report.checked_refs == []
+    assert report.stale_refs == []
+    assert report.skipped_refs == [ref]
 
 
 def test_cleanup_stale_groups_removes_configs_and_unused_targets(monkeypatch, tmp_path):
-    """测试清理失效群会删除群文件和无引用目标状态。"""
+    """测试清理失效群会删除归属和无引用目标状态。"""
+    from nonebot_plugin_uniref import SceneKind, SceneRef
+
     from nonebot_plugin_bilidyn.bot.group_cleanup import cleanup_stale_groups
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager
 
+    first_ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
+    second_ref = SceneRef("QQClient", SceneKind.GROUP, "10002")
     manager = DataManager(tmp_path)
-    manager.add_group_subscription("10001", TargetState(uid=1, name="A"))
-    manager.add_group_subscription("10001", TargetState(uid=2, name="B"))
-    manager.add_group_subscription("10002", TargetState(uid=2, name="B"))
+    manager.add_destination_subscription(first_ref, TargetState(uid=1, name="A"))
+    manager.add_destination_subscription(first_ref, TargetState(uid=2, name="B"))
+    manager.add_destination_subscription(second_ref, TargetState(uid=2, name="B"))
 
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.group_cleanup.data_manager",
         manager,
     )
 
-    removed_groups, removed_subscriptions = cleanup_stale_groups(["10001"])
+    removed_groups, removed_subscriptions = cleanup_stale_groups([first_ref])
 
     assert removed_groups == 1
     assert removed_subscriptions == 2
-    assert not manager.group_exists("10001")
+    assert manager.get_destination(first_ref) is None
     assert manager.get_target(1) is None
     assert manager.get_target(2) is not None
 
 
 @pytest.mark.asyncio
-async def test_send_to_groups_warns_on_action_failed(monkeypatch):
+async def test_send_to_destinations_warns_on_action_failed(monkeypatch):
     """测试发送遇到 ActionFailed 时会记录 warning 而不是异常日志。"""
     from nonebot.adapters.onebot.v11.exception import ActionFailed
     from nonebot_plugin_alconna.uniseg import UniMessage
+    from nonebot_plugin_uniref import UserRef
 
-    from nonebot_plugin_bilidyn.bot.polling import _send_to_groups
+    from nonebot_plugin_bilidyn.bot.polling import _send_to_destinations
 
     warnings: list[str] = []
     exceptions: list[str] = []
+    ref = UserRef("QQClient", "10001")
 
     async def fake_send(*_args, **_kwargs):
         raise ActionFailed(
@@ -759,8 +993,8 @@ async def test_send_to_groups_warns_on_action_failed(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_group_target",
-        lambda group_id: SimpleNamespace(id=group_id),
+        "nonebot_plugin_bilidyn.bot.polling.ref_to_target",
+        lambda actual_ref: SimpleNamespace(id=actual_ref.id),
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.UniMessage.send",
@@ -779,18 +1013,49 @@ async def test_send_to_groups_warns_on_action_failed(monkeypatch):
         fake_sleep,
     )
 
-    await _send_to_groups(
-        ["10001"],
+    await _send_to_destinations(
+        [ref],
         UniMessage("hello"),
         target_label="测试UP(1)",
     )
 
     assert exceptions == []
     assert len(warnings) == 1
-    assert "群 10001 推送失败" in warnings[0]
+    assert "订阅归属 user:QQClient:10001 推送失败" in warnings[0]
     assert "target=测试UP(1)" in warnings[0]
     assert "kind=text" in warnings[0]
     assert "GROUP_NOT_FOUND" in warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_send_to_destinations_uses_uniref_bot_selection(monkeypatch):
+    """测试推送只用 Ref 重建 Target，由 UniRef 选择兼容 Bot。"""
+    from nonebot_plugin_alconna.uniseg import UniMessage
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.bot.polling import _send_to_destinations
+
+    user_ref = UserRef(namespace="QQClient", id="10001")
+    rebuilt_target = SimpleNamespace(id="10001", private=True)
+    sent_targets: list[object] = []
+    rebuild_calls: list[object] = []
+
+    async def fake_send(*_args, **kwargs):
+        sent_targets.append(kwargs["target"])
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.ref_to_target",
+        lambda ref: rebuild_calls.append(ref) or rebuilt_target,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.UniMessage.send",
+        fake_send,
+    )
+
+    await _send_to_destinations([user_ref], UniMessage("hello"))
+
+    assert rebuild_calls == [user_ref]
+    assert sent_targets == [rebuilt_target]
 
 
 @pytest.mark.asyncio
@@ -825,9 +1090,9 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
             ]
         }
 
-    async def fake_send_to_groups(group_ids, message, **kwargs):
+    async def fake_send_to_destinations(destinations, message, **kwargs):
         assert message == "rendered"
-        send_calls.append((list(group_ids), kwargs.get("target_label")))
+        send_calls.append((list(destinations), kwargs.get("target_label")))
 
     async def fake_build_dynamic_push_message(*_args, **_kwargs):
         return "rendered"
@@ -860,16 +1125,16 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_group_ids_by_target",
-        lambda uid: ["10001", "10002"] if uid == 1 else [],
+        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_destination_refs_by_target",
+        lambda uid: ["destination-1", "destination-2"] if uid == 1 else [],
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.build_dynamic_push_message",
         fake_build_dynamic_push_message,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling._send_to_groups",
-        fake_send_to_groups,
+        "nonebot_plugin_bilidyn.bot.polling._send_to_destinations",
+        fake_send_to_destinations,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.asyncio.sleep",
@@ -878,7 +1143,7 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
 
     await check_dynamics()
 
-    assert send_calls == [(["10001", "10002"], "测试UP(1)")]
+    assert send_calls == [(["destination-1", "destination-2"], "测试UP(1)")]
 
 
 @pytest.mark.parametrize(
@@ -955,15 +1220,15 @@ async def test_check_dynamics_filters_live_dynamics_and_advances_baseline(
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_group_ids_by_target",
-        lambda _uid: pytest.fail("没有可推送动态时不应查询群列表"),
+        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_destination_refs_by_target",
+        lambda _uid: pytest.fail("没有可推送动态时不应查询订阅归属"),
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.build_dynamic_push_message",
         fail_render,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling._send_to_groups",
+        "nonebot_plugin_bilidyn.bot.polling._send_to_destinations",
         fail_send,
     )
     monkeypatch.setattr(
@@ -1029,6 +1294,8 @@ async def test_startup_advances_dynamic_watermarks_before_network(
     tmp_path,
 ):
     """测试启动水位先落盘，且空响应或失败都不会重新暴露历史。"""
+    from nonebot_plugin_uniref import UserRef
+
     from nonebot_plugin_bilidyn.application import (
         dynamic_collection as dynamic_collection,
     )
@@ -1044,8 +1311,15 @@ async def test_startup_advances_dynamic_watermarks_before_network(
     sent_ids: list[str] = []
 
     manager = DataManager(tmp_path)
-    manager.upsert_target(TargetState(uid=1, name="UP-1", last_dynamic_ts=1))
-    manager.upsert_target(TargetState(uid=2, name="UP-2", last_dynamic_ts=200))
+    ref = UserRef("QQClient", "10001")
+    manager.add_destination_subscription(
+        ref,
+        TargetState(uid=1, name="UP-1", last_dynamic_ts=1),
+    )
+    manager.add_destination_subscription(
+        ref,
+        TargetState(uid=2, name="UP-2", last_dynamic_ts=200),
+    )
     target = manager.get_target(1)
     assert target is not None
 
@@ -1153,7 +1427,7 @@ async def test_startup_advances_dynamic_watermarks_before_network(
     async def fake_render(item, _target):
         return item["id_str"]
 
-    async def fake_send(_group_ids, message, **_kwargs):
+    async def fake_send(_destinations, message, **_kwargs):
         sent_ids.append(message)
 
     async def no_sleep(*_args, **_kwargs):
@@ -1169,10 +1443,14 @@ async def test_startup_advances_dynamic_watermarks_before_network(
     monkeypatch.setattr(polling, "data_manager", manager)
     monkeypatch.setattr(manager, "get_all_targets", lambda: [target])
     monkeypatch.setattr(manager, "apply_target_profile", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(manager, "get_group_ids_by_target", lambda _uid: ["group"])
+    monkeypatch.setattr(
+        manager,
+        "get_destination_refs_by_target",
+        lambda _uid: ["destination"],
+    )
     monkeypatch.setattr(polling, "get_user_dynamics_new", fake_fetch)
     monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
-    monkeypatch.setattr(polling, "_send_to_groups", fake_send)
+    monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "exception", exception_logs.append)
     monkeypatch.setattr(polling.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(dynamic_collection.asyncio, "sleep", no_sleep)
@@ -1237,8 +1515,8 @@ async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeyp
             ]
         }
 
-    async def fake_send_to_groups(group_ids, _message, **_kwargs):
-        send_calls.append(list(group_ids))
+    async def fake_send_to_destinations(destinations, _message, **_kwargs):
+        send_calls.append(list(destinations))
 
     async def fake_sleep(*_args, **_kwargs):
         return None
@@ -1263,8 +1541,8 @@ async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeyp
         fake_update_target,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling._send_to_groups",
-        fake_send_to_groups,
+        "nonebot_plugin_bilidyn.bot.polling._send_to_destinations",
+        fake_send_to_destinations,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.asyncio.sleep",

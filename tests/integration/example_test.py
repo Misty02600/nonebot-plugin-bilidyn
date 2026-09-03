@@ -162,7 +162,7 @@ async def test_bili_login_command_with_nonebug(app: App, monkeypatch):
     async with app.test_matcher([matcher.bili_cmd, matcher.bili_login_cmd]) as ctx:
         adapter = ctx.create_adapter(base=OneBotV11Adapter)
         bot = ctx.create_bot(base=OneBotV11Bot, adapter=adapter, self_id="10000")
-        event = _create_private_event("bili login")
+        event = _create_private_event("/bili login")
 
         ctx.receive_event(bot, event)
         ctx.should_call_send(event, "登录成功!")

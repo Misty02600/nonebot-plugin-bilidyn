@@ -159,7 +159,7 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
     async def fake_render(item, _target):
         return item["id_str"]
 
-    async def fake_send(_group_ids, message, **kwargs):
+    async def fake_send(_destinations, message, **kwargs):
         send_calls.append((kwargs["target_label"], message))
 
     async def no_sleep(*_args, **_kwargs):
@@ -187,11 +187,11 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
     )
     monkeypatch.setattr(
         polling.data_manager,
-        "get_group_ids_by_target",
-        lambda uid: [f"group-{uid}"],
+        "get_destination_refs_by_target",
+        lambda uid: [f"destination-{uid}"],
     )
     monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
-    monkeypatch.setattr(polling, "_send_to_groups", fake_send)
+    monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
     monkeypatch.setattr(polling.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(dynamic_collection.asyncio, "sleep", no_sleep)
@@ -275,7 +275,7 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
     async def fake_render(item, _target):
         return item["id_str"]
 
-    async def fake_send(_group_ids, message, **_kwargs):
+    async def fake_send(_destinations, message, **_kwargs):
         send_calls.append(message)
 
     async def no_sleep(*_args, **_kwargs):
@@ -303,10 +303,12 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         polling.data_manager, "apply_target_profile", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        polling.data_manager, "get_group_ids_by_target", lambda uid: [str(uid)]
+        polling.data_manager,
+        "get_destination_refs_by_target",
+        lambda uid: [str(uid)],
     )
     monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
-    monkeypatch.setattr(polling, "_send_to_groups", fake_send)
+    monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
     monkeypatch.setattr(polling.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(dynamic_collection.asyncio, "sleep", no_sleep)
@@ -375,11 +377,14 @@ async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
 @pytest.mark.asyncio
 async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     """测试首次关注、复用、失败回滚和启动关注失败边界。"""
+    from nonebot_plugin_uniref import SceneKind, SceneRef
+
     from nonebot_plugin_bilidyn.application import follow_sync
     from nonebot_plugin_bilidyn.bot import matcher
     from nonebot_plugin_bilidyn.bot.handlers import (
         subscriptions as subscription_handlers,
     )
+    from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
@@ -423,25 +428,30 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         return
 
     target = TargetState(uid=1, name="UP-1")
-    current_group = ["group-1"]
-    subscriptions: set[str] = set()
+    current_ref = [SceneRef("QQClient", SceneKind.GROUP, "group-1")]
+    subscriptions: set[SceneRef] = set()
     events: list[str] = []
+    group_session = SimpleNamespace()
 
     class FinishSignal(Exception):
         pass
 
     class FakeDataManager:
-        def get_target(self, _uid: int):
-            return target if subscriptions else None
+        def has_target_subscribers(self, _uid: int):
+            return bool(subscriptions)
 
-        def add_group_subscription(self, group_id: str, _target: TargetState):
-            subscriptions.add(group_id)
-            events.append(f"save:{group_id}")
+        def add_destination_subscription(
+            self,
+            ref: SceneRef,
+            _target: TargetState,
+        ):
+            subscriptions.add(ref)
+            events.append(f"save:{ref.id}")
             return True
 
-        def remove_group_subscription(self, group_id: str, _uid: int):
-            subscriptions.discard(group_id)
-            events.append(f"remove:{group_id}")
+        def remove_destination_subscription(self, ref: SceneRef, _uid: int):
+            subscriptions.discard(ref)
+            events.append(f"remove:{ref.id}")
             return True
 
     async def fake_fetch(_uid: int):
@@ -459,16 +469,19 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     async def fake_resolve(
         _query: str,
         *,
-        group_id: str | None,
+        ref,
     ):
-        assert group_id == current_group[0]
+        assert ref == current_ref[0]
         return 1
 
     monkeypatch.setattr(subscription_handlers, "data_manager", FakeDataManager())
     monkeypatch.setattr(
         subscription_handlers,
-        "bind_current_group_target",
-        lambda *_args, **_kwargs: current_group[0],
+        "resolve_subscription_context",
+        lambda *_args, **_kwargs: SubscriptionContext(
+            current_ref[0],
+            "当前群聊",
+        ),
     )
     monkeypatch.setattr(subscription_handlers, "_fetch_target_state", fake_fetch)
     monkeypatch.setattr(subscription_handlers, "get_credential", lambda: "credential")
@@ -488,7 +501,7 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
             SimpleNamespace(),
             DynamicRoutePolicy(dynamic_mode="follow_feed"),
             uid=SimpleNamespace(result=1),
-            session=SimpleNamespace(),
+            session=group_session,
         )
 
     if case == "new_follow_failure":
@@ -496,24 +509,24 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         assert events == ["fetch", "follow"]
         return
 
-    current_group[0] = "group-2"
+    current_ref[0] = SceneRef("QQClient", SceneKind.GROUP, "group-2")
     with pytest.raises(FinishSignal):
         await subscription_handlers.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
             DynamicRoutePolicy(dynamic_mode="follow_feed"),
             uid=SimpleNamespace(result=1),
-            session=SimpleNamespace(),
+            session=group_session,
         )
 
     for group_id in ("group-1", "group-2"):
-        current_group[0] = group_id
+        current_ref[0] = SceneRef("QQClient", SceneKind.GROUP, group_id)
         with pytest.raises(FinishSignal):
             await subscription_handlers.handle_unsub(
                 SimpleNamespace(),
                 SimpleNamespace(),
                 uid=SimpleNamespace(result="1"),
-                session=SimpleNamespace(),
+                session=group_session,
             )
 
     assert events == [

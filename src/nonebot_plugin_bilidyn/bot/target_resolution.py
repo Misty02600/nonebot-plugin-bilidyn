@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass, field
 
+from nonebot_plugin_uniref import SceneKind, SceneRef, UserRef
+
+from ..core.data_models import SubscriptionRef
 from ..infra.data_manager import data_manager
 from .matcher import bili_cmd
 
@@ -32,26 +35,31 @@ class UserResolveResult:
 def resolve_subscription_target(
     query: str,
     *,
-    group_id: str | None = None,
+    ref: SubscriptionRef | None = None,
 ) -> UserResolveResult:
-    """将 UID 或名称解析为当前群内的目标 UID。"""
+    """将 UID 或名称解析为当前订阅归属中的目标 UID。"""
     from rapidfuzz import fuzz, process
 
     normalized = query.strip()
     if not normalized:
-        return UserResolveResult(error="请输入 UID 或当前群已订阅的名称")
+        return UserResolveResult(error="请输入 UID 或当前会话已订阅的名称")
 
     try:
         return UserResolveResult(uid=int(normalized))
     except ValueError:
         pass
 
-    if group_id is None:
-        return UserResolveResult(error="当前仅支持在群聊中按名称匹配，请改用 UID")
-
-    subscriptions = data_manager.list_group_subscriptions(group_id)
+    if isinstance(ref, UserRef):
+        context = "当前私聊"
+    elif isinstance(ref, SceneRef) and ref.type is SceneKind.GROUP:
+        context = "当前群"
+    elif isinstance(ref, SceneRef):
+        context = "当前频道"
+    else:
+        return UserResolveResult(error="当前会话无法按名称匹配，请改用 UID")
+    subscriptions = data_manager.list_destination_subscriptions(ref)
     if not subscriptions:
-        return UserResolveResult(error="当前群没有可用于名称匹配的订阅，请改用 UID")
+        return UserResolveResult(error=f"{context}没有可用于名称匹配的订阅，请改用 UID")
 
     exact_matches = [
         UserMatchCandidate(uid=target.uid, name=target.name, score=100.0)
@@ -74,7 +82,7 @@ def resolve_subscription_target(
     )
     if not matches:
         return UserResolveResult(
-            error=f"当前群订阅中未找到与“{normalized}”接近的用户，请改用 UID"
+            error=f"{context}订阅中未找到与“{normalized}”接近的用户，请改用 UID"
         )
 
     candidates = [
@@ -106,12 +114,12 @@ def _format_resolve_candidates(
 async def resolve_uid_input_or_finish(
     raw_uid: str,
     *,
-    group_id: str | None = None,
+    ref: SubscriptionRef | None = None,
 ) -> int:
     """解析 UID 输入，并由根 matcher 结束无法解析的命令。"""
     result = resolve_subscription_target(
         raw_uid,
-        group_id=group_id,
+        ref=ref,
     )
     if result.uid is not None:
         return result.uid

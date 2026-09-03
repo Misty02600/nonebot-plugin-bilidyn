@@ -4,11 +4,11 @@
 
 ## 先建立一个印象
 
-`nonebot-plugin-bilidyn` 是运行在 NoneBot2 内的 B 站订阅插件。群管理员维护“群聊 → UP 主”订阅关系，插件定时读取动态和直播状态，生成图片卡片或文本，并通过当前保存的 UniSeg `Target` 向群聊推送。
+`nonebot-plugin-bilidyn` 是运行在 NoneBot2 内的 B 站订阅插件。用户可在私聊维护自己的订阅，管理员可维护群聊或文本频道订阅；插件定时读取动态和直播状态，生成图片卡片或文本并投递到对应会话。
 
 系统边界包括：
 
-- 当前正式支持 OneBot V11；UniSeg 和 Uninfo 用于隔离部分消息发送、会话和群场景差异，但不构成已经支持其他适配器的承诺。
+- 命令与发送基于 Alconna、Uninfo 和 UniRef 的跨适配器抽象；私聊使用 UserRef，群聊和文本频道使用 SceneRef。只有 UniRef 能为当前事件建立稳定引用并重建发送目标的场景才能保存订阅。
 - B 站数据和登录流程由 `bilibili-api-python` 提供，插件不实现 B 站协议。
 - NoneBot2 负责插件生命周期和权限，APScheduler 负责定时轮询，localstore 负责确定数据与缓存位置。
 - 插件只保存本地 JSON 状态，不提供远程管理服务、数据库或跨实例状态同步。
@@ -18,30 +18,30 @@
 | 核心能力或公开入口 | 对外含义与适用场景 | 关键差异、状态或副作用 | 主要实现位置 |
 |---|---|---|---|
 | NoneBot 插件加载 | 注册插件元数据、命令和启动流程 | 根包只声明依赖与元数据并加载 Bot 接入层；启动时在首个网络等待前推进已有目标水位，再校验凭据、补齐直播间、同步关注并注册定时任务 | [`__init__.py`](../../src/nonebot_plugin_bilidyn/__init__.py)、[`bot/lifecycle.py`](../../src/nonebot_plugin_bilidyn/bot/lifecycle.py) |
-| `bili sub` / `bili unsub` / `bili list` | 在当前群维护和查看 UP 主订阅 | `follow_feed` 下首次全局订阅会先确认远端关注；插件只自动关注、不自动取关；其余权限和群目标绑定语义不变 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/subscriptions.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/subscriptions.py)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py) |
-| `bili new` | 在任意会话主动查看最近 1–5 条动态 | 数字 UID 可直接查询；名称只在当前群的已有订阅中解析；渲染失败时回退为文本 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/dynamics.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/dynamics.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py) |
+| `bili sub` / `bili unsub` / `bili list` | 在当前私聊、群聊或文本频道维护和查看 UP 主订阅 | 订阅以 UserRef 或 SceneRef 隔离；`follow_feed` 下首次全局订阅会先确认远端关注，插件只自动关注、不自动取关 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/subscriptions.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/subscriptions.py)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py) |
+| `bili new` | 在任意会话主动查看最近 1–5 条动态 | 数字 UID 可直接查询；名称只在当前 Ref 的已有订阅中解析；渲染失败时回退为文本 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/dynamics.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/dynamics.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py) |
 | `bili login` | 由超管发起二维码登录 | 二维码 3 分钟有效；`follow_feed` 下先用新账号补齐已有目标关注，再写入 localstore | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/login.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/login.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py) |
 | `bili clear [confirm]` | 由超管扫描并清理已失效群配置 | 先预览、再确认删除；不能可靠检查的群只列为跳过，不会推断为失效 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/cleanup.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/cleanup.py)、[`bot/group_cleanup.py`](../../src/nonebot_plugin_bilidyn/bot/group_cleanup.py) |
 | `BILI_CHECK__*` / `BILI_PUSH__*` | 选择动态来源并调整轮询、低频时段和连续发送间隔 | `dynamic_mode` 只接受 `per_up`、`follow_feed`，默认前者；动态与直播默认每 30 秒检查；配置由 Pydantic 校验 | [`config.py`](../../src/nonebot_plugin_bilidyn/config.py) |
 
 这些入口共同依赖两个概念：
 
-- **群订阅配置**拥有群的可序列化推送目标和 UID 集合；它回答“向哪里发送、这个群订阅谁”。
-- **目标共享状态**按 B 站 UID 全局保存资料、动态基线和直播状态；多个群订阅同一 UID 时共用一份轮询状态。
+- **订阅归属**以编码后的 UserRef 或 SceneRef 为键保存 UID 集合；发送时只从 Ref 重建运行时 Target，由 UniRef 按 namespace 和必要的 App authority 选择兼容 Bot。
+- **目标共享状态**按 B 站 UID 全局保存资料、动态基线和直播状态；多个订阅归属订阅同一 UID 时共用一份轮询状态。
 
 ## 逻辑组件与实现映射
 
 | 逻辑组件 | 职责与边界 | 依赖方向或主要协作 | 拥有的数据或状态 | 主要实现位置 |
 |---|---|---|---|---|
-| Bot 接入 | matcher 集中声明完整命令树、权限和参数结构，handlers 按订阅、动态、登录、清理和帮助分工；生命周期入口注册主动轮询 | 调用应用用例、数据管理、群治理、消息构造和 SDK 适配组件；matcher 不反向依赖 handlers | 二维码等待过程、APScheduler 作业和主动投递控制流 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/`](../../src/nonebot_plugin_bilidyn/bot/handlers/)、[`bot/lifecycle.py`](../../src/nonebot_plugin_bilidyn/bot/lifecycle.py)、[`bot/scheduler.py`](../../src/nonebot_plugin_bilidyn/bot/scheduler.py) |
+| Bot 接入 | matcher 集中声明完整命令树、权限和参数结构，handlers 按订阅、动态、登录、清理和帮助分工；共享的场景识别与目标解析不归属单一命令 | 调用应用用例、数据管理、群治理、消息构造和 SDK 适配组件；matcher 不反向依赖 handlers | 二维码等待过程、APScheduler 作业和主动投递控制流 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/`](../../src/nonebot_plugin_bilidyn/bot/handlers/)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py)、[`bot/lifecycle.py`](../../src/nonebot_plugin_bilidyn/bot/lifecycle.py)、[`bot/scheduler.py`](../../src/nonebot_plugin_bilidyn/bot/scheduler.py) |
 | 定时检测与投递 | 按配置轮询逐 UP 或聚合关注流，共同推进逐 UID 基线、构建消息并发送；直播仍独立轮询 | 应用层收集器负责动态分页与 6 小时追赶边界，Bot 轮询入口处理登录、聚合异常兜底、资料和投递 | 目标的 `last_dynamic_ts` 和直播状态 | [`bot/polling.py`](../../src/nonebot_plugin_bilidyn/bot/polling.py)、[`application/dynamic_collection.py`](../../src/nonebot_plugin_bilidyn/application/dynamic_collection.py)、[`render/messages.py`](../../src/nonebot_plugin_bilidyn/render/messages.py) |
-| 群配置治理 | best-effort 检查群场景，区分失效、已检查和暂不可检查项；执行显式清理 | 通过 Uninfo 查询在线 Bot 的群场景，删除交给数据管理组件 | 不持有长期状态 | [`bot/group_cleanup.py`](../../src/nonebot_plugin_bilidyn/bot/group_cleanup.py) |
+| 群配置治理 | best-effort 检查群 SceneRef，区分失效、已检查和暂不可检查项；执行显式清理 | 用 UniRef 判断当前兼容 Bot，再通过 Uninfo 查询群场景；只有所有兼容 Bot 都能检查且均不可访问时才判为失效，不治理私聊或频道 Ref | 不持有长期状态 | [`bot/group_cleanup.py`](../../src/nonebot_plugin_bilidyn/bot/group_cleanup.py) |
 | 领域模型与资料归一化 | 定义持久化模型，将 B 站返回值收敛成内部状态和展示资料 | 不拥有 I/O；被命令、调度、渲染和持久化共同使用 | 模型结构与字段合并规则 | [`core/data_models.py`](../../src/nonebot_plugin_bilidyn/core/data_models.py)、[`core/profile.py`](../../src/nonebot_plugin_bilidyn/core/profile.py) |
-| 本地持久化 | 原子读写群配置、共享目标状态和登录凭据，回收无订阅目标 | 使用 localstore 决定目录、msgspec 编解码、`atomic_save` 替换文件 | 群配置缓存、`groups/*.json`、`targets.json`、`credential.json` | [`infra/data_manager.py`](../../src/nonebot_plugin_bilidyn/infra/data_manager.py) |
+| 本地持久化 | 原子读写 Ref 归属、共享目标状态和登录凭据，回收无订阅目标 | 使用 localstore 决定目录、msgspec 编解码、`atomic_save` 替换文件；轮询只读取被真实订阅引用的目标 | `destinations.json`、`targets.json`、`credential.json` | [`infra/data_manager.py`](../../src/nonebot_plugin_bilidyn/infra/data_manager.py) |
 | B 站访问与登录 | 隔离 `bilibili-api-python` 的逐 UP、聚合流、关系查询和关注调用；校验、刷新凭据并控制失效提醒 | SDK 适配层被命令和调度调用；只封装关注，不提供自动取关工作流 | 二维码会话、登录失效通知标记与锁、持久化凭据 | [`infra/bili_client.py`](../../src/nonebot_plugin_bilidyn/infra/bili_client.py)、[`infra/auth.py`](../../src/nonebot_plugin_bilidyn/infra/auth.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py) |
 | 卡片渲染 | 将 B 站动态/直播数据转换为内部卡片模型和 PNG；下载外部图片并提供文本回退上游 | 使用 htmlrender/Jinja 模板和 localstore 缓存目录 | 图片缓存与渲染期卡片模型 | [`render/__init__.py`](../../src/nonebot_plugin_bilidyn/render/__init__.py)、[`render/models.py`](../../src/nonebot_plugin_bilidyn/render/models.py)、[`render/templates/`](../../src/nonebot_plugin_bilidyn/render/templates/) |
 
-整体依赖从 `bot` 接入层指向 `application` 用例、领域模型、消息渲染和 `infra` 适配层。`core` 不直接持有文件、NoneBot 生命周期或 B 站 SDK 客户端；当前 `Target` 的序列化是领域模型中为跨适配器发送保留的例外依赖。
+整体依赖从 `bot` 接入层指向 `application` 用例、领域模型、消息渲染和 `infra` 适配层。`core` 不直接持有文件、NoneBot 生命周期或 B 站 SDK 客户端；运行时 Target 和具体 Bot 路由均不持久化，只保存 Ref。
 
 ## 最重要的质量目标和约束
 
@@ -49,7 +49,7 @@
 - **失败时保持保守。** 运行时按配置直接发送，`ActionFailed` 只记录排查信息，不据此推断退群或自动删除；失效群由 `bili clear` 显式治理。详见 [ADR-0001](../adr/0001-direct-send-and-manual-stale-group-cleanup.md)。
 - **状态写入可恢复。** JSON 文件通过临时文件原子替换，减少进程中断留下半写文件的风险；当前没有跨进程锁或多实例一致性协议。
 - **渲染不是投递前提。** 图片下载、解析或 HTML 渲染失败时，动态与直播通知回退到文本。
-- **控制请求节奏。** 动态和直播任务独立轮询；目标之间固定等待，群之间可配置发送间隔，低频时段降低检查频率。
+- **控制请求节奏。** 动态和直播任务独立轮询；目标之间固定等待，订阅归属之间可配置发送间隔，低频时段降低检查频率。
 
 ## 平时怎么运行和部署
 
@@ -75,11 +75,11 @@ localstore 的插件数据目录保存：
 
 | 位置 | 所有者 | 内容与生命周期 |
 |---|---|---|
-| `groups/<group_id>.json` | 群订阅配置 | 推送目标与 UID 订阅关系；`bili clear confirm` 或最后一次显式删除时移除 |
-| `targets.json` | 目标共享状态 | UP 主资料、动态基线和直播状态；最后一个引用该 UID 的群订阅移除后回收 |
+| `destinations.json` | UniRef 订阅归属 | 保存 UserRef 或 SceneRef 与 UID 订阅关系；最后一条关系移除后删除该归属 |
+| `targets.json` | 目标共享状态 | UP 主资料、动态基线和直播状态；最后一个引用该 UID 的订阅归属移除后回收；无引用条目不会被轮询 |
 | `credential.json` | 登录组件 | 二维码登录凭据和刷新结果；不从 `.env` 注入凭据 |
 
-localstore 的插件缓存目录保存渲染阶段下载的图片。二维码登录会话、通知去重和群配置对象缓存只存在于当前 Python 进程内，重启后不保留。
+localstore 的插件缓存目录保存渲染阶段下载的图片。二维码登录会话和通知去重只存在于当前 Python 进程内，重启后不保留。
 
 ## 关键决定
 
@@ -87,8 +87,8 @@ localstore 的插件缓存目录保存渲染阶段下载的图片。二维码登
 
 ## 已知风险或还不确定的地方
 
-- README 和包元数据只承诺 OneBot V11；部分内部能力使用跨适配器抽象，但登录失效私聊提醒仍是 OneBot V11 专用路径。
-- 动态基线和直播状态先于群消息投递更新，网络或平台发送失败不会自动重试，当前只留下日志。
+- 不同适配器的事件级行为尚未全部回归；无法由 UniRef 建立稳定引用和发送目标的场景会被明确拒绝，依赖升级补齐能力后无需增加平台特判。登录失效私聊提醒仍是 OneBot V11 专用路径。
+- 动态基线和直播状态先于消息投递更新，网络或平台发送失败不会自动重试，当前只留下日志。
 - `follow_feed` 会改变登录账号的关注列表；退订、批量清理和切换模式均不会自动取关，也没有插件关注所有权记录。
 - `bili clear` 的群场景结果受当前在线 Bot、适配器能力和底层缓存影响，因此“跳过”与“确认失效”必须保持不同语义。
 - 本地 JSON 状态没有跨实例同步；同一数据目录不应由多个插件进程同时写入。

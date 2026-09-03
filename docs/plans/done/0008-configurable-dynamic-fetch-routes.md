@@ -36,7 +36,7 @@
 
 - [`config.py::CheckConfig`](../../../src/nonebot_plugin_bilidyn/config.py)：公开模式配置和值域。
 - [`application/dynamic_collection.py`](../../../src/nonebot_plugin_bilidyn/application/dynamic_collection.py)：两种分页收集器、共同水位和追赶窗口。
-- [`application/follow_sync.py`](../../../src/nonebot_plugin_bilidyn/application/follow_sync.py)：已有目标关注同步，以及新凭据持久化前同步。
+- [`application/follow_sync.py`](../../../src/nonebot_plugin_bilidyn/application/follow_sync.py)：登录账号自身判定、已有目标关注同步，以及新凭据持久化前同步。
 - [`bot/polling.py`](../../../src/nonebot_plugin_bilidyn/bot/polling.py)：模式分流、关注流回退、共同处理与主动投递。
 - [`infra/bili_client.py`](../../../src/nonebot_plugin_bilidyn/infra/bili_client.py)：聚合流、关系查询和关注 SDK 适配。
 - [`bot/handlers/subscriptions.py`](../../../src/nonebot_plugin_bilidyn/bot/handlers/subscriptions.py)：首次全局订阅的关注确认和订阅时间基线。
@@ -56,4 +56,4 @@
 - [`bilibili-api-collect` 用户关系接口归档](https://github.com/bilibili-plugins/bilibili-api-collect/blob/cfc5fddcc8a94b74d91970bb5b4eaeb349addc47/docs/user/relation.md)
 - [`bilibili-dynamic-mirai-plugin::DynamicService`](https://github.com/Colter23/bilibili-dynamic-mirai-plugin/blob/e07db1c9131b59fbd550fe9042556e20b4d877e2/src/main/kotlin/top/colter/mirai/plugin/bilibili/service/DynamicService.kt)
 - [PLAN-0005：启动时刷新动态基线](0005-startup-dynamic-baseline.md)
-- [PLAN-0007：支持基于场景的订阅](../todo/0007-support-scene-subscriptions.md)
+- [PLAN-0007：统一私聊、群聊与文本频道订阅](0007-support-scene-subscriptions.md)

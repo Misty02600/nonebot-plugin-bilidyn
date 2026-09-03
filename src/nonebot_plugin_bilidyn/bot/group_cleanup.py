@@ -1,48 +1,56 @@
-"""群推送目标可达性检测与失效配置清理。"""
+"""群订阅归属的可达性检测与显式清理。"""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TypeAlias
 
 from nonebot import get_bots, logger
 from nonebot.adapters import Bot
-from nonebot_plugin_alconna.uniseg import Target
 from nonebot_plugin_uninfo import SceneType, get_interface
+from nonebot_plugin_uniref import (
+    SceneRef,
+    TargetUnavailableError,
+    encode_ref,
+    ref_to_target,
+)
 
 from ..infra.data_manager import data_manager
+
+_BotIdentity: TypeAlias = tuple[str, str]
 
 
 @dataclass(slots=True)
 class GroupReachabilityScan:
-    """群可达性扫描结果。"""
+    """群订阅归属的可达性扫描结果。"""
 
-    stale_group_ids: list[str]
-    checkable_group_ids: list[str]
-    checked_group_ids: list[str]
-    skipped_group_ids: list[str]
-    available_self_ids: list[str]
+    stale_refs: list[SceneRef]
+    checked_refs: list[SceneRef]
+    skipped_refs: list[SceneRef]
 
 
 def _iter_active_bots() -> list[Bot]:
     return list(get_bots().values())
 
 
-def _resolve_checkable_target(group_id: str) -> Target | None:
-    group = data_manager.get_group(group_id)
-    serialized_target = group.push_target
-    if (
-        serialized_target is None
-        or serialized_target.private
-        or serialized_target.channel
-        or not serialized_target.self_id
-    ):
-        return None
-    return serialized_target.to_target()
+def _bot_identity(bot: Bot) -> _BotIdentity:
+    return bot.adapter.get_name(), str(bot.self_id)
+
+
+def _bot_can_route(ref: SceneRef, bot: Bot) -> bool:
+    """判断在线 Bot 是否位于该 Ref 允许的路由范围内。"""
+    try:
+        ref_to_target(ref, bot=bot)
+    except (TargetUnavailableError, TypeError, ValueError):
+        return False
+    return True
 
 
 async def _fetch_group_ids_for_bot(
-    bot: Bot, *, force_refresh: bool = False
+    bot: Bot,
+    *,
+    force_refresh: bool = False,
 ) -> set[str] | None:
     interface = get_interface(bot)
     if interface is None:
@@ -57,13 +65,11 @@ async def _fetch_group_ids_for_bot(
     except NotImplementedError:
         return None
     except Exception:
-        logger.exception(
-            f"读取 Bot {bot.self_id} 的群场景列表失败，本轮将跳过基于列表的失效群检查"
-        )
+        logger.exception(f"读取 Bot {bot.self_id} 的群场景列表失败，本轮改用逐群检查")
         return None
 
 
-async def _check_group_target_reachability(
+async def _check_group_reachability(
     bot: Bot,
     group_id: str,
 ) -> tuple[bool, bool | None]:
@@ -82,85 +88,98 @@ async def _check_group_target_reachability(
     return True, scene is not None
 
 
-async def get_accessible_group_ids_by_self_id(
-    *, force_refresh: bool = False
-) -> dict[str, set[str]]:
-    """读取当前在线 Bot 可确认访问的群场景列表。"""
-    result: dict[str, set[str]] = {}
-    for bot in _iter_active_bots():
-        group_ids = await _fetch_group_ids_for_bot(bot, force_refresh=force_refresh)
-        if group_ids is not None:
-            result[str(bot.self_id)] = group_ids
-    return result
+def _configured_group_refs(refs: Iterable[SceneRef] | None) -> list[SceneRef]:
+    if refs is None:
+        result = [ref for ref, _ in data_manager.list_group_destinations()]
+    else:
+        result = [ref for ref in refs if data_manager.get_destination(ref) is not None]
+    return sorted(result, key=encode_ref)
 
 
-async def scan_stale_group_ids(
-    group_ids: Iterable[str] | None = None,
+async def scan_stale_group_refs(
+    refs: Iterable[SceneRef] | None = None,
     *,
-    accessible_group_ids_by_self_id: dict[str, set[str]] | None = None,
     force_refresh: bool = False,
 ) -> GroupReachabilityScan:
-    """扫描当前配置中的失效群。"""
-    configured_group_ids = (
-        list(group_ids) if group_ids is not None else data_manager.list_group_ids()
-    )
-    accessible = accessible_group_ids_by_self_id
-    if accessible is None:
-        accessible = await get_accessible_group_ids_by_self_id(
-            force_refresh=force_refresh
+    """扫描当前配置中能够确认失效的群订阅归属。
+
+    同一 Ref 可能由多个在线 Bot 路由。只有所有兼容 Bot 都能完成检查且均不再
+    访问该群时，才把它判定为失效；任一兼容 Bot 可访问或无法检查都会阻止误删。
+    """
+    configured_refs = _configured_group_refs(refs)
+    active_bots = _iter_active_bots()
+    compatible_bots_by_ref = {
+        ref: [bot for bot in active_bots if _bot_can_route(ref, bot)]
+        for ref in configured_refs
+    }
+    compatible_bots = {
+        _bot_identity(bot): bot
+        for bots in compatible_bots_by_ref.values()
+        for bot in bots
+    }
+    group_ids_by_bot = {
+        _bot_identity(bot): await _fetch_group_ids_for_bot(
+            bot,
+            force_refresh=force_refresh,
         )
+        for bot in compatible_bots.values()
+    }
 
-    active_bots = {str(bot.self_id): bot for bot in _iter_active_bots()}
-    available_self_ids = set(accessible)
-    stale_group_ids: list[str] = []
-    checkable_group_ids: list[str] = []
-    checked_group_ids: list[str] = []
-    skipped_group_ids: list[str] = []
+    stale_refs: list[SceneRef] = []
+    checked_refs: list[SceneRef] = []
+    skipped_refs: list[SceneRef] = []
 
-    for group_id in configured_group_ids:
-        target = _resolve_checkable_target(group_id)
-        if target is None:
-            skipped_group_ids.append(group_id)
+    for ref in configured_refs:
+        ref_bots = compatible_bots_by_ref[ref]
+        if not ref_bots:
+            skipped_refs.append(ref)
             continue
-        self_id = str(target.self_id)
-        checkable_group_ids.append(group_id)
-        bot = active_bots.get(self_id)
-        if bot is None:
-            skipped_group_ids.append(group_id)
-            continue
-        group_list = accessible.get(self_id)
-        if group_list is not None:
-            available_self_ids.add(self_id)
-            checked_group_ids.append(group_id)
-            if target.id not in group_list:
-                stale_group_ids.append(group_id)
-            continue
-        supported, exists = await _check_group_target_reachability(bot, target.id)
-        if not supported or exists is None:
-            skipped_group_ids.append(group_id)
-            continue
-        available_self_ids.add(self_id)
-        checked_group_ids.append(group_id)
-        if not exists:
-            stale_group_ids.append(group_id)
+
+        reachable = False
+        uncertain = False
+        checked_any = False
+        for bot in ref_bots:
+            group_ids = group_ids_by_bot[_bot_identity(bot)]
+            if group_ids is not None:
+                checked_any = True
+                if ref.id in group_ids:
+                    reachable = True
+                    break
+                continue
+
+            supported, exists = await _check_group_reachability(bot, ref.id)
+            if not supported or exists is None:
+                uncertain = True
+                continue
+            checked_any = True
+            if exists:
+                reachable = True
+                break
+
+        if reachable:
+            checked_refs.append(ref)
+        elif uncertain or not checked_any:
+            skipped_refs.append(ref)
+        else:
+            checked_refs.append(ref)
+            stale_refs.append(ref)
 
     return GroupReachabilityScan(
-        stale_group_ids=sorted(stale_group_ids),
-        checkable_group_ids=sorted(checkable_group_ids),
-        checked_group_ids=sorted(checked_group_ids),
-        skipped_group_ids=sorted(skipped_group_ids),
-        available_self_ids=sorted(available_self_ids),
+        stale_refs=stale_refs,
+        checked_refs=checked_refs,
+        skipped_refs=skipped_refs,
     )
 
 
-def cleanup_stale_groups(group_ids: Iterable[str]) -> tuple[int, int]:
-    """删除失效群配置并返回删除的群数与订阅数。"""
+def cleanup_stale_groups(refs: Iterable[SceneRef]) -> tuple[int, int]:
+    """删除失效群订阅归属，并返回归属数与订阅数。"""
     removed_groups = 0
     removed_subscriptions = 0
-    for group_id in group_ids:
-        if not data_manager.group_exists(group_id):
+    for ref in refs:
+        destination = data_manager.get_destination(ref)
+        if destination is None:
             continue
-        removed_subscriptions += len(data_manager.get_group(group_id).subscriptions)
-        if data_manager.delete_group(group_id):
+        removed_subscriptions += len(destination.subscriptions)
+        if data_manager.delete_destination(ref):
             removed_groups += 1
     return removed_groups, removed_subscriptions

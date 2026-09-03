@@ -3,24 +3,26 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
+from typing import TypeVar
 
 import msgspec
 import nonebot_plugin_localstore as store
 from boltons.fileutils import atomic_save
-from nonebot_plugin_alconna.uniseg import Target
+from nonebot_plugin_uniref import SceneKind, SceneRef, decode_ref, encode_ref
 
 from ..core.data_models import (
     CredentialData,
-    GroupConfig,
-    GroupSubscription,
+    DestinationConfig,
     ProfileDetails,
-    SerializedTarget,
+    Subscription,
+    SubscriptionRef,
     TargetState,
     coerce_bool,
     coerce_int,
     coerce_optional_int,
 )
+
+_T = TypeVar("_T")
 
 
 class DataManager:
@@ -32,25 +34,21 @@ class DataManager:
 
     def __init__(self, data_dir: Path):
         self._data_dir = data_dir
-        self._groups_dir = data_dir / "groups"
+        self._destinations_path = data_dir / "destinations.json"
         self._targets_path = data_dir / "targets.json"
         self._credential_path = data_dir / "credential.json"
 
         self._data_dir.mkdir(parents=True, exist_ok=True)
-        self._groups_dir.mkdir(parents=True, exist_ok=True)
-
-        self._groups_cache: dict[str, GroupConfig] = {}
-        self._targets = cast(
-            dict[str, TargetState],
-            self._load(self._targets_path, dict[str, TargetState]),
+        self._destinations = self._load(
+            self._destinations_path,
+            dict[str, DestinationConfig],
         )
-        self._credential = cast(
-            CredentialData, self._load(self._credential_path, CredentialData)
-        )
+        self._targets = self._load(self._targets_path, dict[str, TargetState])
+        self._credential = self._load(self._credential_path, CredentialData)
 
     # region 编解码
 
-    def _load(self, path: Path, data_type: type):
+    def _load(self, path: Path, data_type: type[_T]) -> _T:
         if path.exists():
             return msgspec.json.decode(path.read_bytes(), type=data_type)
         return data_type()
@@ -75,76 +73,163 @@ class DataManager:
             return coerce_bool(value)
         return value
 
+    def _restore_target(self, target: TargetState, snapshot: TargetState) -> None:
+        for field in target.__struct_fields__:
+            setattr(target, field, getattr(snapshot, field))
+
     # endregion
 
-    # region 群配置
+    # region 订阅归属
 
-    def get_group(self, group_id: str | int) -> GroupConfig:
-        """获取群配置。
+    def get_destination(self, ref: SubscriptionRef) -> DestinationConfig | None:
+        """读取订阅归属；不存在时不创建空配置。"""
+        return self._destinations.get(encode_ref(ref))
 
-        Args:
-            group_id: 群号。
+    def list_destinations(
+        self,
+    ) -> list[tuple[SubscriptionRef, DestinationConfig]]:
+        """返回所有订阅归属。"""
+        return [
+            (decode_ref(key), destination)
+            for key, destination in sorted(self._destinations.items())
+        ]
 
-        Returns:
-            GroupConfig: 群配置对象。
-        """
-        group_key = str(group_id)
-        if group_key not in self._groups_cache:
-            path = self._groups_dir / f"{group_key}.json"
-            self._groups_cache[group_key] = cast(
-                GroupConfig, self._load(path, GroupConfig)
-            )
-        return self._groups_cache[group_key]
+    def list_group_destinations(
+        self,
+    ) -> list[tuple[SceneRef, DestinationConfig]]:
+        """返回群场景订阅归属。"""
+        return [
+            (ref, destination)
+            for ref, destination in self.list_destinations()
+            if isinstance(ref, SceneRef) and ref.type is SceneKind.GROUP
+        ]
 
-    def save_group(self, group_id: str | int) -> None:
-        """保存群配置。"""
-        group_key = str(group_id)
-        path = self._groups_dir / f"{group_key}.json"
-        self._save(path, self.get_group(group_key))
+    def save_destinations(self) -> None:
+        """保存所有订阅归属。"""
+        self._save(self._destinations_path, self._destinations)
 
-    def list_group_ids(self) -> list[str]:
-        """返回当前有配置的所有群号。"""
-        group_ids = {path.stem for path in self._groups_dir.glob("*.json")}
-        group_ids.update(self._groups_cache.keys())
-        return sorted(group_ids)
+    def add_destination_subscription(
+        self,
+        ref: SubscriptionRef,
+        target: TargetState,
+    ) -> bool:
+        """新增订阅，并刷新目标资料。"""
+        self._merge_target(target)
 
-    def group_exists(self, group_id: str | int) -> bool:
-        """判断群配置是否存在。"""
-        group_key = str(group_id)
-        return (
-            group_key in self._groups_cache
-            or (self._groups_dir / f"{group_key}.json").exists()
-        )
+        key = encode_ref(ref)
+        previous = self._destinations.get(key)
+        subscriptions = dict(previous.subscriptions) if previous else {}
+        uid_key = str(target.uid)
+        added = uid_key not in subscriptions
+        subscriptions[uid_key] = Subscription(uid=target.uid)
+        destination = DestinationConfig(subscriptions=subscriptions)
 
-    def bind_group_target(self, group_id: str | int, target: Target) -> None:
-        """绑定群配置对应的推送目标。"""
-        group = self.get_group(group_id)
-        group.push_target = SerializedTarget.from_target(target)
-        self.save_group(group_id)
+        if destination == previous:
+            return added
 
-    def get_group_target(self, group_id: str | int) -> Target | None:
-        """读取群配置对应的推送目标。"""
-        group = self.get_group(group_id)
-        if group.push_target is None:
-            return None
-        return group.push_target.to_target()
+        self._destinations[key] = destination
+        try:
+            self.save_destinations()
+        except Exception:
+            if previous is None:
+                self._destinations.pop(key, None)
+            else:
+                self._destinations[key] = previous
+            raise
+        return added
 
-    def delete_group(self, group_id: str | int) -> bool:
-        """删除整份群配置。"""
-        group_key = str(group_id)
-        if not self.group_exists(group_key):
+    def remove_destination_subscription(
+        self,
+        ref: SubscriptionRef,
+        uid: int,
+    ) -> bool:
+        """移除订阅归属中的 UP 主。"""
+        key = encode_ref(ref)
+        previous = self._destinations.get(key)
+        uid_key = str(uid)
+        if previous is None or uid_key not in previous.subscriptions:
             return False
 
-        subscriptions = list(self.get_group(group_key).subscriptions.values())
-        path = self._groups_dir / f"{group_key}.json"
+        subscriptions = dict(previous.subscriptions)
+        del subscriptions[uid_key]
+        if subscriptions:
+            self._destinations[key] = DestinationConfig(subscriptions=subscriptions)
+        else:
+            self._destinations.pop(key)
 
-        self._groups_cache.pop(group_key, None)
-        if path.exists():
-            path.unlink()
+        try:
+            self.save_destinations()
+        except Exception:
+            self._destinations[key] = previous
+            raise
 
-        for subscription in subscriptions:
+        self.delete_target_if_unused(uid)
+        return True
+
+    def delete_destination(self, ref: SubscriptionRef) -> bool:
+        """删除整个订阅归属，并回收不再使用的目标状态。"""
+        key = encode_ref(ref)
+        previous = self._destinations.pop(key, None)
+        if previous is None:
+            return False
+
+        try:
+            self.save_destinations()
+        except Exception:
+            self._destinations[key] = previous
+            raise
+
+        for subscription in previous.subscriptions.values():
             self.delete_target_if_unused(subscription.uid)
         return True
+
+    def list_destination_subscriptions(
+        self,
+        ref: SubscriptionRef,
+    ) -> list[tuple[TargetState, Subscription]]:
+        """返回当前订阅归属中的所有 UP 主。"""
+        destination = self.get_destination(ref)
+        if destination is None:
+            return []
+
+        result = [
+            (target, subscription)
+            for uid_key, subscription in destination.subscriptions.items()
+            if (target := self._targets.get(uid_key)) is not None
+        ]
+        result.sort(key=lambda item: item[0].uid)
+        return result
+
+    def get_destination_subscription(
+        self,
+        ref: SubscriptionRef,
+        uid: int,
+    ) -> Subscription | None:
+        """读取当前订阅归属中的指定关系。"""
+        destination = self.get_destination(ref)
+        if destination is None:
+            return None
+        return destination.subscriptions.get(str(uid))
+
+    def get_destination_refs_by_target(
+        self,
+        uid: int,
+    ) -> list[SubscriptionRef]:
+        """返回订阅指定 UID 的所有归属引用。"""
+        uid_key = str(uid)
+        return [
+            ref
+            for ref, destination in self.list_destinations()
+            if uid_key in destination.subscriptions
+        ]
+
+    def has_target_subscribers(self, uid: int) -> bool:
+        """判断目标是否仍被至少一个订阅归属引用。"""
+        uid_key = str(uid)
+        return any(
+            uid_key in destination.subscriptions
+            for destination in self._destinations.values()
+        )
 
     # endregion
 
@@ -155,26 +240,52 @@ class DataManager:
         return self._targets.get(str(uid))
 
     def get_all_targets(self) -> list[TargetState]:
-        """获取所有目标状态。"""
-        return list(self._targets.values())
+        """获取当前至少被一个订阅归属引用的目标状态。"""
+        referenced_uids = {
+            uid
+            for destination in self._destinations.values()
+            for uid in destination.subscriptions
+        }
+        targets = [
+            target
+            for uid in referenced_uids
+            if (target := self._targets.get(uid)) is not None
+        ]
+        return sorted(targets, key=lambda target: target.uid)
 
     def upsert_target(self, target: TargetState) -> None:
         """新增或更新目标状态。"""
-        self._targets[str(target.uid)] = target
-        self.save_targets()
+        key = str(target.uid)
+        previous = self._targets.get(key)
+        self._targets[key] = target
+        try:
+            self.save_targets()
+        except Exception:
+            if previous is None:
+                self._targets.pop(key, None)
+            else:
+                self._targets[key] = previous
+            raise
 
     def update_target(self, uid: int, **kwargs: int | str | bool | None) -> None:
         """局部更新目标状态。"""
         target = self.get_target(uid)
         if target is None:
             return
+        snapshot = msgspec.structs.replace(target)
         for key, value in kwargs.items():
             if hasattr(target, key):
                 setattr(target, key, self._normalize_target_field(key, value))
-        self.save_targets()
+        if target == snapshot:
+            return
+        try:
+            self.save_targets()
+        except Exception:
+            self._restore_target(target, snapshot)
+            raise
 
     def advance_dynamic_watermarks(self, minimum_ts: int) -> int:
-        """批量单调推进所有目标的动态水位。
+        """批量单调推进所有在用目标的动态水位。
 
         Args:
             minimum_ts: 每个目标水位允许保留的最小秒级时间戳。
@@ -183,122 +294,91 @@ class DataManager:
             int: 本次实际推进的目标数量。发生修改时只持久化一次。
         """
         normalized_ts = coerce_int(minimum_ts)
-        advanced_count = 0
-        for target in self._targets.values():
+        previous: dict[str, TargetState] = {}
+        for target in self.get_all_targets():
             if coerce_int(target.last_dynamic_ts) >= normalized_ts:
                 continue
+            key = str(target.uid)
+            previous[key] = msgspec.structs.replace(target)
             target.last_dynamic_ts = normalized_ts
-            advanced_count += 1
 
-        if advanced_count:
+        if not previous:
+            return 0
+        try:
             self.save_targets()
-        return advanced_count
+        except Exception:
+            for key, snapshot in previous.items():
+                self._restore_target(self._targets[key], snapshot)
+            raise
+        return len(previous)
 
     def apply_target_profile(self, uid: int, profile: ProfileDetails) -> None:
         """用资料对象局部更新目标状态。"""
         target = self.get_target(uid)
         if target is None:
             return
+        snapshot = msgspec.structs.replace(target)
         profile.apply_to_target(target)
-        self.save_targets()
+        if target == snapshot:
+            return
+        try:
+            self.save_targets()
+        except Exception:
+            self._restore_target(target, snapshot)
+            raise
 
-    def delete_target_if_unused(self, uid: int) -> None:
-        """若目标已无群订阅则删除其共享状态。"""
-        uid_key = str(uid)
-        for group_id in self.list_group_ids():
-            group = self.get_group(group_id)
-            if uid_key in group.subscriptions:
-                return
-        self._targets.pop(uid_key, None)
-        self.save_targets()
+    def delete_target_if_unused(self, uid: int) -> bool:
+        """若目标已无订阅引用，则删除其共享状态。"""
+        if self.has_target_subscribers(uid):
+            return False
+
+        key = str(uid)
+        previous = self._targets.pop(key, None)
+        if previous is None:
+            return False
+        try:
+            self.save_targets()
+        except Exception:
+            self._targets[key] = previous
+            raise
+        return True
+
+    def _merge_target(self, target: TargetState) -> None:
+        """新增共享目标，或用本次查询得到的非空资料补全现有目标。"""
+        existing = self.get_target(target.uid)
+        if existing is None:
+            self.upsert_target(target)
+            return
+
+        snapshot = msgspec.structs.replace(existing)
+        for field in target.__struct_fields__:
+            value = getattr(target, field)
+            default_value = (
+                None
+                if field.endswith("_level")
+                or field.endswith("_number")
+                or field == "live_room_id"
+                or field == "live_start_ts"
+                else ""
+            )
+            if field in {"last_dynamic_ts", "is_living"}:
+                continue
+            if value not in {default_value, None, 0}:
+                setattr(existing, field, value)
+        if existing.last_dynamic_ts == 0 and target.last_dynamic_ts != 0:
+            existing.last_dynamic_ts = target.last_dynamic_ts
+
+        if existing == snapshot:
+            return
+        try:
+            self.save_targets()
+        except Exception:
+            self._restore_target(existing, snapshot)
+            raise
 
     def save_targets(self) -> None:
         """保存目标状态。"""
         self._save(self._targets_path, self._targets)
-
-    # endregion
-
-    # region 订阅操作
-
-    def add_group_subscription(self, group_id: str | int, target: TargetState) -> bool:
-        """给群新增订阅。
-
-        Args:
-            group_id: 群号。
-            target: 目标状态。
-
-        Returns:
-            bool: 是否为新增订阅。
-        """
-        group = self.get_group(group_id)
-        uid_key = str(target.uid)
-        if uid_key in group.subscriptions:
-            return False
-
-        group.subscriptions[uid_key] = GroupSubscription(uid=target.uid)
-        self.save_group(group_id)
-
-        existing = self.get_target(target.uid)
-        if existing is None:
-            self.upsert_target(target)
-        else:
-            for field in target.__struct_fields__:
-                value = getattr(target, field)
-                default_value = (
-                    None
-                    if field.endswith("_level")
-                    or field.endswith("_number")
-                    or field == "live_room_id"
-                    or field == "live_start_ts"
-                    else ""
-                )
-                if field in {"last_dynamic_ts", "is_living"}:
-                    continue
-                if value not in {default_value, None, 0}:
-                    setattr(existing, field, value)
-            if existing.last_dynamic_ts == 0 and target.last_dynamic_ts != 0:
-                existing.last_dynamic_ts = target.last_dynamic_ts
-            self.save_targets()
-        return True
-
-    def remove_group_subscription(self, group_id: str | int, uid: int) -> bool:
-        """移除群订阅。"""
-        group = self.get_group(group_id)
-        uid_key = str(uid)
-        if uid_key not in group.subscriptions:
-            return False
-        del group.subscriptions[uid_key]
-        self.save_group(group_id)
-        self.delete_target_if_unused(uid)
-        return True
-
-    def list_group_subscriptions(
-        self, group_id: str | int
-    ) -> list[tuple[TargetState, GroupSubscription]]:
-        """返回群的订阅列表。"""
-        group = self.get_group(group_id)
-        result: list[tuple[TargetState, GroupSubscription]] = []
-        for uid_key, subscription in group.subscriptions.items():
-            target = self._targets.get(uid_key)
-            if target is not None:
-                result.append((target, subscription))
-        result.sort(key=lambda item: item[0].uid)
-        return result
-
-    def get_group_ids_by_target(self, uid: int) -> list[str]:
-        """返回订阅指定 UID 的群号列表。"""
-        uid_key = str(uid)
-        result: list[str] = []
-        for group_id in self.list_group_ids():
-            if uid_key in self.get_group(group_id).subscriptions:
-                result.append(group_id)
-        return result
-
-    def get_group_subscription(
-        self, group_id: str | int, uid: int
-    ) -> GroupSubscription | None:
-        """获取群内指定订阅。"""
-        return self.get_group(group_id).subscriptions.get(str(uid))
 
     # endregion
 

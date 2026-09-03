@@ -2,14 +2,16 @@
 
 from .data_models import (
     CredentialData,
-    GroupConfig,
-    GroupSubscription,
+    DestinationConfig,
+    Subscription,
+    SubscriptionRef,
     TargetState,
 )
 
 __all__ = [
     "CredentialData",
-    "GroupConfig",
-    "GroupSubscription",
+    "DestinationConfig",
+    "Subscription",
+    "SubscriptionRef",
     "TargetState",
 ]

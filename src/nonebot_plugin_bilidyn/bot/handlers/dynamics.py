@@ -1,6 +1,7 @@
 """主动查询最新动态的命令处理器。"""
 
 from nonebot import logger
+from nonebot.adapters import Bot, Event
 from nonebot_plugin_alconna import Query
 from nonebot_plugin_alconna.uniseg import UniMessage
 from nonebot_plugin_uninfo import Session, UniSession
@@ -15,7 +16,7 @@ from ...infra.bili_client import get_user_dynamics_new
 from ...infra.data_manager import data_manager
 from ...render.messages import build_dynamic_push_message
 from ..matcher import bili_new_cmd
-from ..scene import resolve_group_id
+from ..scene import SubscriptionSceneError, resolve_subscription_context
 from ..target_resolution import resolve_uid_input_or_finish
 
 _MAX_QUERY_DYNAMIC_COUNT = 5
@@ -45,13 +46,23 @@ async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMe
 
 @bili_new_cmd.handle()
 async def handle_new_dynamic(
+    bot: Bot,
+    event: Event,
     uid: Query[str] = Query("new.uid", ""),
     count: Query[int] = Query("new.count", 1),
     session: Session = UniSession(),
 ) -> None:
+    ref = None
+    try:
+        int(uid.result.strip())
+    except ValueError:
+        try:
+            ref = resolve_subscription_context(bot, session, event).ref
+        except SubscriptionSceneError:
+            pass
     resolved_uid = await resolve_uid_input_or_finish(
         uid.result,
-        group_id=resolve_group_id(session),
+        ref=ref,
     )
     try:
         messages = await _fetch_latest_dynamic_messages(resolved_uid, count.result)

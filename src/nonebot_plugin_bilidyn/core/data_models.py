@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from typing import TypeAlias
 
 import msgspec
-from nonebot_plugin_alconna.uniseg import Target
+from nonebot_plugin_uniref import SceneRef, UserRef
 
 
 def coerce_int(value: object, default: int = 0) -> int:
@@ -48,73 +48,19 @@ def coerce_bool(value: object) -> bool:
     return bool(value)
 
 
-class GroupSubscription(msgspec.Struct, omit_defaults=True):
-    """群内单个 UP 主的订阅配置。"""
+class Subscription(msgspec.Struct, omit_defaults=True):
+    """单个 UP 主的订阅关系。"""
 
     uid: int
 
 
-class GroupConfig(msgspec.Struct, omit_defaults=True):
-    """单个群的订阅配置。"""
-
-    push_target: "SerializedTarget | None" = None
-    subscriptions: dict[str, GroupSubscription] = msgspec.field(default_factory=dict)
+SubscriptionRef: TypeAlias = UserRef | SceneRef
 
 
-def _dump_strenum_value(value: object) -> str | None:
-    """将 StrEnum 持久化为其 value，避免写入 ``Enum.member`` 形式。"""
-    if value is None:
-        return None
-    if isinstance(value, Enum) and isinstance(value.value, str):
-        return value.value
-    return str(value)
+class DestinationConfig(msgspec.Struct, omit_defaults=True):
+    """由 UniRef 标识的订阅归属配置。"""
 
-
-class SerializedTarget(msgspec.Struct, omit_defaults=True):
-    """可持久化的 UniSeg Target。"""
-
-    id: str
-    parent_id: str = ""
-    channel: bool = False
-    private: bool = False
-    self_id: str | None = None
-    extra: dict[str, str] = msgspec.field(default_factory=dict)
-    scope: str | None = None
-    adapter: str | None = None
-    platforms: list[str] | None = None
-
-    @classmethod
-    def from_target(cls, target: Target) -> "SerializedTarget":
-        """从 UniSeg Target 构建持久化对象。"""
-        data = target.dump()
-        extra = {str(key): str(value) for key, value in data.get("extra", {}).items()}
-        platforms = data.get("platforms")
-        return cls(
-            id=str(data["id"]),
-            parent_id=str(data.get("parent_id") or ""),
-            channel=bool(data.get("channel", False)),
-            private=bool(data.get("private", False)),
-            self_id=str(data["self_id"]) if data.get("self_id") is not None else None,
-            extra=extra,
-            scope=_dump_strenum_value(data.get("scope")),
-            adapter=_dump_strenum_value(data.get("adapter")),
-            platforms=[str(item) for item in platforms] if platforms else None,
-        )
-
-    def to_target(self) -> Target:
-        """恢复为 UniSeg Target。"""
-        data: dict[str, str | bool | dict[str, str] | list[str] | None] = {
-            "id": self.id,
-            "parent_id": self.parent_id,
-            "channel": self.channel,
-            "private": self.private,
-            "self_id": self.self_id,
-            "extra": self.extra,
-            "scope": self.scope,
-            "adapter": self.adapter,
-            "platforms": self.platforms,
-        }
-        return Target.load(data)
+    subscriptions: dict[str, Subscription] = msgspec.field(default_factory=dict)
 
 
 class TargetState(msgspec.Struct, omit_defaults=True):

@@ -7,7 +7,9 @@ import time
 
 from nonebot import logger
 from nonebot.exception import ActionFailed
+from nonebot_plugin_alconna import SerializeFailed
 from nonebot_plugin_alconna.uniseg import Image, UniMessage
+from nonebot_plugin_uniref import encode_ref, ref_to_target
 
 from ..application.dynamic_collection import (
     DynamicCollection,
@@ -16,6 +18,7 @@ from ..application.dynamic_collection import (
     collect_user_dynamic_pages,
 )
 from ..core.data_models import (
+    SubscriptionRef,
     TargetState,
     coerce_int,
 )
@@ -57,33 +60,36 @@ def _message_kind(message: str | UniMessage) -> str:
     return "image-card" if message.has(Image) else "text"
 
 
-async def _send_to_groups(
-    group_ids: list[str],
+async def _send_to_destinations(
+    destinations: list[SubscriptionRef],
     message: str | UniMessage,
     *,
     target_label: str | None = None,
 ) -> None:
-    """向多个群发送消息。"""
+    """向由 UniRef 标识的订阅归属发送消息。"""
     push_interval = get_push_policy().interval
     msg = message if isinstance(message, UniMessage) else UniMessage(message)
     kind = _message_kind(message)
-    for group_id in group_ids:
+    for ref in destinations:
+        encoded_ref = encode_ref(ref)
         try:
-            target = data_manager.get_group_target(group_id)
-            if target is None:
-                logger.debug(f"群 {group_id} 未绑定推送目标，跳过本次推送")
-                continue
-            await msg.send(target=target)
+            await msg.send(target=ref_to_target(ref))
             if push_interval > 0:
                 await asyncio.sleep(push_interval)
         except ActionFailed as exc:
             info = getattr(exc, "info", None)
             detail = f", target={target_label}" if target_label else ""
             logger.warning(
-                f"群 {group_id} 推送失败{detail}, kind={kind}, info={info!r}"
+                f"订阅归属 {encoded_ref} 推送失败{detail}, kind={kind}, info={info!r}"
+            )
+        except SerializeFailed as exc:
+            detail = f", target={target_label}" if target_label else ""
+            logger.warning(
+                f"订阅归属 {encoded_ref} 暂无兼容 Bot 或可用发送路径{detail}, "
+                f"kind={kind}, error={exc}"
             )
         except Exception:
-            logger.exception(f"推送消息到群 {group_id} 失败")
+            logger.exception(f"推送消息到订阅归属 {encoded_ref} 失败")
 
 
 def _dynamic_pub_ts(item: dict) -> int:
@@ -153,11 +159,11 @@ async def _process_dynamic_collection(
         if not push_items:
             continue
 
-        group_ids = data_manager.get_group_ids_by_target(uid)
+        destinations = data_manager.get_destination_refs_by_target(uid)
         for item in sorted(push_items, key=_dynamic_pub_ts):
             rendered_msg = await build_dynamic_push_message(item, target)
-            await _send_to_groups(
-                group_ids,
+            await _send_to_destinations(
+                destinations,
                 rendered_msg,
                 target_label=f"{target.name}({uid})",
             )
@@ -355,7 +361,7 @@ async def check_lives() -> None:
                     is_living=True,
                     live_start_ts=int(time.time()),
                 )
-                group_ids = data_manager.get_group_ids_by_target(target.uid)
+                destinations = data_manager.get_destination_refs_by_target(target.uid)
 
                 rendered_msg = await build_live_push_message(
                     target,
@@ -364,8 +370,8 @@ async def check_lives() -> None:
                     cover,
                     area_name,
                 )
-                await _send_to_groups(
-                    group_ids,
+                await _send_to_destinations(
+                    destinations,
                     rendered_msg,
                     target_label=f"{target.name}({target.uid})",
                 )
@@ -381,10 +387,10 @@ async def check_lives() -> None:
                     is_living=False,
                     live_start_ts=None,
                 )
-                group_ids = data_manager.get_group_ids_by_target(target.uid)
+                destinations = data_manager.get_destination_refs_by_target(target.uid)
                 msg = format_live_close_message(target.name, duration)
-                await _send_to_groups(
-                    group_ids,
+                await _send_to_destinations(
+                    destinations,
                     msg,
                     target_label=f"{target.name}({target.uid})",
                 )
