@@ -14,6 +14,7 @@ import nonebot_plugin_localstore as store
 from nonebot import require
 
 from ..core.data_models import TargetState
+from ..dependencies import get_render_policy
 from .downloader import download_image, download_images
 from .models import (
     CardAuthor,
@@ -126,7 +127,7 @@ async def _build_live_card(
     cover_path = await _download_optional_image(cover_url)
     url = f"https://live.bilibili.com/{room_id}"
     started_at = target.live_start_ts or int(datetime.now().timestamp())
-    theme_spec = _resolve_theme_spec(target)
+    theme_spec = _resolve_theme_spec()
     return LiveCard(
         author=author,
         top_label="直播",
@@ -189,7 +190,7 @@ async def _build_card(
     timestamp = _to_optional_int(author_module.get("pub_ts"))
     links = _build_links(item, dtype, major)
     top_label = "转发动态" if dtype == "DYNAMIC_TYPE_FORWARD" else "动态"
-    theme_spec = _resolve_theme_spec(target)
+    theme_spec = _resolve_theme_spec()
 
     blocks: list[CardBlock] = []
     exclusive_placeholder = _is_exclusive_placeholder(author_module, major)
@@ -952,10 +953,8 @@ def _normalize_color(value: Any) -> str:
     return ""
 
 
-def _resolve_theme_spec(target: TargetState | None) -> str:
-    if target is not None and target.theme_color.strip():
-        return target.theme_color
-    return _DEFAULT_THEME_COLOR
+def _resolve_theme_spec() -> str:
+    return get_render_policy().theme_color
 
 
 def _build_background_gradient(theme_spec: str) -> str:

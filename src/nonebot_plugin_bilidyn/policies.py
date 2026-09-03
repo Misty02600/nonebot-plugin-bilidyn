@@ -21,5 +21,5 @@ class SchedulerPolicy:
 
 
 @dataclass(frozen=True, slots=True)
-class PushPolicy:
-    interval: float
+class RenderPolicy:
+    theme_color: str

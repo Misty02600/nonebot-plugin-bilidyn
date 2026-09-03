@@ -1175,6 +1175,47 @@ async def test_send_to_destinations_uses_uniref_bot_selection(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_send_to_destinations_waits_only_between_destinations(monkeypatch):
+    """测试连续推送仅在相邻接收方之间等待。"""
+    from nonebot_plugin_alconna.uniseg import UniMessage
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.bot.polling import _send_to_destinations
+
+    refs = [UserRef("QQClient", str(user_id)) for user_id in range(1, 4)]
+    events: list[tuple[str, str | float]] = []
+
+    async def fake_send(*_args, **kwargs):
+        events.append(("send", kwargs["target"].id))
+
+    async def fake_sleep(seconds: float):
+        events.append(("sleep", seconds))
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.ref_to_target",
+        lambda ref: SimpleNamespace(id=ref.id),
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.UniMessage.send",
+        fake_send,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.asyncio.sleep",
+        fake_sleep,
+    )
+
+    await _send_to_destinations(refs, UniMessage("hello"))
+
+    assert events == [
+        ("send", "1"),
+        ("sleep", 0.5),
+        ("send", "2"),
+        ("sleep", 0.5),
+        ("send", "3"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_check_dynamics_sends_directly_by_config(monkeypatch):
     """测试动态轮询按配置直接发送，不再预取群列表。"""
     from nonebot_plugin_bilidyn.bot.polling import check_dynamics

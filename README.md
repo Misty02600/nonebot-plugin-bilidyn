@@ -13,9 +13,8 @@
 
 ## 📖 介绍
 
-`nonebot-plugin-bilidyn` 是一个 NoneBot2 B 站动态订阅推送插件，支持订阅 UP 主动态、直播开播通知、二维码登录和主动查询最新动态。
+跨平台实现的B站动态、直播订阅插件。参考了 [bilibili-dynamic-mirai-plugin](https://github.com/Colter23/bilibili-dynamic-mirai-plugin) 的绘图风格。
 
-插件当前基于 [bilibili-api-python](https://github.com/Nemo2011/bilibili-api) 异步拉取数据，并使用 [nonebot-plugin-localstore](https://github.com/nonebot/plugin-localstore) 管理缓存和持久化数据。
 
 ## 💿 安装
 
@@ -70,41 +69,23 @@
 
 </details>
 
-<details>
-<summary>使用 nbr 安装(使用 uv 管理依赖可用)</summary>
-
-[nbr](https://github.com/fllesser/nbr) 是一个基于 uv 的 nb-cli，可以方便地管理 nonebot2
-
-    nbr plugin install nonebot-plugin-bilidyn
-使用 **pypi** 源安装
-
-    nbr plugin install nonebot-plugin-bilidyn -i "https://pypi.org/simple"
-使用**清华源**安装
-
-    nbr plugin install nonebot-plugin-bilidyn -i "https://pypi.tuna.tsinghua.edu.cn/simple"
-
-</details>
-
 
 ## ⚙️ 配置
 
 插件使用 [nonebot_plugin_localstore](https://github.com/nonebot/plugin-localstore) 储存数据和缓存。
 
-推荐使用 `bili login` 进行二维码登录。插件会把登录结果持久化到本地，后续重启会自动复用。
+| 配置项                             | 必填  |  默认值   | 说明                                                        |
+| :--------------------------------- | :---: | :-------: | :---------------------------------------------------------- |
+| `BILI_CHECK__DYNAMIC_MODE`         |  否   | `per_up`  | `per_up` 逐 UP 拉取；`follow_feed` 使用登录账号的聚合关注流 |
+| `BILI_CHECK__DYNAMIC_INTERVAL`     |  否   |   `30`    | 动态检测间隔，单位秒                                        |
+| `BILI_CHECK__LIVE_INTERVAL`        |  否   |   `30`    | 直播检测间隔，单位秒                                        |
+| `BILI_CHECK__LOW_SPEED_START`      |  否   |    `1`    | 低频时段起始小时                                            |
+| `BILI_CHECK__LOW_SPEED_END`        |  否   |    `9`    | 低频时段结束小时                                            |
+| `BILI_CHECK__LOW_SPEED_MULTIPLIER` |  否   |   `10`    | 低频时段检测倍率                                            |
+| `BILI_RENDER__THEME_COLOR`         |  否   | `#D3EDFA` | 卡片主题色，多个颜色之间使用分号分隔。                      |
 
-如需调整轮询或推送节奏，可在 NoneBot2 项目的 `.env` 文件中添加下列配置：
+`per_up` 逐个拉取 UP 动态，无需关注 UP，但关注数较多时会产生较多网络请求；`follow_feed` 自动关注订阅的 UP，换号、缺失时补齐关注，并从关注流筛选推送，在关注人数较多时请求消耗更少。
 
-| 配置项                             | 必填  |  默认值  | 说明                                                                  |
-| :--------------------------------- | :---: | :------: | :-------------------------------------------------------------------- |
-| `BILI_CHECK__DYNAMIC_MODE`         |  否   | `per_up` | 动态来源：`per_up` 逐 UP 拉取；`follow_feed` 使用登录账号的聚合关注流 |
-| `BILI_CHECK__DYNAMIC_INTERVAL`     |  否   |   `30`   | 动态检测间隔，单位秒                                                  |
-| `BILI_CHECK__LIVE_INTERVAL`        |  否   |   `30`   | 直播检测间隔，单位秒                                                  |
-| `BILI_CHECK__LOW_SPEED_START`      |  否   |   `1`    | 低频时段起始小时                                                      |
-| `BILI_CHECK__LOW_SPEED_END`        |  否   |   `9`    | 低频时段结束小时                                                      |
-| `BILI_CHECK__LOW_SPEED_MULTIPLIER` |  否   |   `10`   | 低频时段检测倍率                                                      |
-| `BILI_PUSH__PUSH_INTERVAL`         |  否   |  `0.5`   | 连续推送间隔，单位秒                                                  |
-
-`per_up` 逐个拉取 UP 动态。`follow_feed` 会自动关注订阅的 UP，扫码换号后补齐关注，并从关注流筛选推送；没有有效登录凭据时暂停检测。
 
 登录失效时，插件会向最后一次成功登录所在的私聊发送一次提醒。
 
@@ -118,12 +99,20 @@
 | `bili sub <UID>`                | 私聊 / 管理 / 超管 | 为当前会话订阅指定 UP 主                         |
 | `bili unsub <UID / 名称>`       | 私聊 / 管理 / 超管 | 取消当前会话对指定 UP 主的订阅                   |
 | `bili list`                     |         无         | 查看当前会话订阅列表                             |
-| `bili clear [confirm]`          |        超管        | 扫描当前已失效的群推送配置，并在确认后批量清理   |
-| `bili login`                    |     私聊, 超管     | 发起二维码登录，并自动轮询扫码结果               |
+| `bili clear [confirm]`          |        超管        | 扫描当前已失效推送场景，并在确认后批量清理       |
+| `bili login`                    |     私聊, 超管     | 发起二维码登录                                   |
 | `bili new <UID / 名称> [count]` |         无         | 主动查看某位 UP 主最近动态，默认 1 条，最多 5 条 |
 
 
 ### 🎨 效果图
 
-- 动态卡片
-- 直播卡片
+![动态卡片效果图](assets/dynamic-card.png)
+
+
+![直播卡片效果图](assets/live-card.png)
+
+
+![红色主题动态卡片效果图](assets/dynamic-card-vtb.png)
+
+
+![红色主题直播卡片效果图](assets/live-card-vtb.png)

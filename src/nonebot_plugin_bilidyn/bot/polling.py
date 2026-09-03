@@ -26,7 +26,7 @@ from ..core.profile import (
     apply_profile_updates,
     extract_profile_from_author,
 )
-from ..dependencies import get_push_policy, get_scheduler_policy
+from ..dependencies import get_scheduler_policy
 from ..infra.auth import (
     get_credential,
     is_login_invalid_error,
@@ -51,6 +51,7 @@ _LIVE_DYNAMIC_TYPES = frozenset(
         "DYNAMIC_TYPE_LIVE_RCMD",
     }
 )
+_PUSH_INTERVAL_SECONDS = 0.5
 
 
 def _message_kind(message: str | UniMessage) -> str:
@@ -67,15 +68,12 @@ async def _send_to_destinations(
     target_label: str | None = None,
 ) -> None:
     """向由 UniRef 标识的订阅归属发送消息。"""
-    push_interval = get_push_policy().interval
     msg = message if isinstance(message, UniMessage) else UniMessage(message)
     kind = _message_kind(message)
-    for ref in destinations:
+    for index, ref in enumerate(destinations):
         encoded_ref = encode_ref(ref)
         try:
             await msg.send(target=ref_to_target(ref))
-            if push_interval > 0:
-                await asyncio.sleep(push_interval)
         except ActionFailed as exc:
             info = getattr(exc, "info", None)
             detail = f", target={target_label}" if target_label else ""
@@ -90,6 +88,9 @@ async def _send_to_destinations(
             )
         except Exception:
             logger.exception(f"推送消息到订阅归属 {encoded_ref} 失败")
+
+        if index + 1 < len(destinations):
+            await asyncio.sleep(_PUSH_INTERVAL_SECONDS)
 
 
 def _dynamic_pub_ts(item: dict) -> int:

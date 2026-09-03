@@ -3,7 +3,7 @@
 from nonebot import get_plugin_config
 
 from .config import Config
-from .policies import DynamicRoutePolicy, PushPolicy, SchedulerPolicy
+from .policies import DynamicRoutePolicy, RenderPolicy, SchedulerPolicy
 
 _plugin_config = get_plugin_config(Config)
 
@@ -18,7 +18,7 @@ _scheduler_policy = SchedulerPolicy(
     low_speed_end=_plugin_config.bili_check.low_speed_end,
     low_speed_multiplier=_plugin_config.bili_check.low_speed_multiplier,
 )
-_push_policy = PushPolicy(interval=_plugin_config.bili_push.push_interval)
+_render_policy = RenderPolicy(theme_color=_plugin_config.bili_render.theme_color)
 
 
 def get_dynamic_route_policy() -> DynamicRoutePolicy:
@@ -29,5 +29,5 @@ def get_scheduler_policy() -> SchedulerPolicy:
     return _scheduler_policy
 
 
-def get_push_policy() -> PushPolicy:
-    return _push_policy
+def get_render_policy() -> RenderPolicy:
+    return _render_policy

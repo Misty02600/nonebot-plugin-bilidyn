@@ -1,6 +1,10 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+try:
+    from pydantic import BaseModel, Field, field_validator
+except ImportError:  # pragma: no cover - 兼容 NoneBot 仍支持的 Pydantic v1
+    from pydantic import BaseModel, Field
+    from pydantic import validator as field_validator
 
 DynamicMode = Literal["per_up", "follow_feed"]
 
@@ -21,14 +25,30 @@ class CheckConfig(BaseModel):
     )
 
 
-class PushConfig(BaseModel):
-    """推送配置"""
+class RenderConfig(BaseModel):
+    """卡片渲染配置。"""
 
-    push_interval: float = Field(default=0.5, ge=0, description="连续推送间隔(秒)")
+    theme_color: str = Field(
+        default="#D3EDFA",
+        description="卡片主题色，支持用分号分隔多个十六进制颜色",
+    )
+
+    @field_validator("theme_color")
+    @classmethod
+    def validate_theme_color(cls, value: str) -> str:
+        colors = [color.strip() for color in value.replace("；", ";").split(";")]
+        if not colors or any(
+            len(color) != 7
+            or not color.startswith("#")
+            or any(char not in "0123456789abcdefABCDEF" for char in color[1:])
+            for color in colors
+        ):
+            raise ValueError("主题色必须是 #RRGGBB，多个颜色之间使用分号分隔")
+        return ";".join(colors)
 
 
 class Config(BaseModel):
     """B站动态订阅插件配置"""
 
     bili_check: CheckConfig = CheckConfig()
-    bili_push: PushConfig = PushConfig()
+    bili_render: RenderConfig = RenderConfig()

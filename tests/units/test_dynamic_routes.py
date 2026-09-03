@@ -30,6 +30,18 @@ def test_dynamic_mode_config_accepts_only_two_routes():
         CheckConfig(dynamic_mode="auto")  # type: ignore[arg-type]
 
 
+def test_render_config_validates_theme_colors():
+    """测试卡片主题色的默认值、多色写法和错误提示。"""
+    from nonebot_plugin_bilidyn.config import RenderConfig
+
+    assert RenderConfig().theme_color == "#D3EDFA"
+    assert (
+        RenderConfig(theme_color="#FB7299； #00A1D6").theme_color == "#FB7299;#00A1D6"
+    )
+    with pytest.raises(ValidationError):
+        RenderConfig(theme_color="blue")
+
+
 @pytest.mark.asyncio
 async def test_following_login_account_itself_is_a_noop(monkeypatch):
     """测试登录账号订阅自身时不会调用关系或关注接口。"""

@@ -399,8 +399,9 @@ async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp
 
 
 @pytest.mark.asyncio
-async def test_build_card_uses_theme_color_for_gradient(monkeypatch, tmp_path):
-    from nonebot_plugin_bilidyn.core.data_models import TargetState
+async def test_build_card_uses_configured_theme_color(monkeypatch, tmp_path):
+    from nonebot_plugin_bilidyn import render
+    from nonebot_plugin_bilidyn.policies import RenderPolicy
     from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
@@ -426,9 +427,13 @@ async def test_build_card_uses_theme_color_for_gradient(monkeypatch, tmp_path):
             },
         },
     }
-    target = TargetState(uid=99, name="主题色用户", theme_color="#123456")
+    monkeypatch.setattr(
+        render,
+        "get_render_policy",
+        lambda: RenderPolicy(theme_color="#123456"),
+    )
 
-    card = await _build_card(item, target)
+    card = await _build_card(item)
 
     assert card.background_gradient.startswith("linear-gradient(")
     assert "#d3edfa" not in card.background_gradient
