@@ -36,11 +36,6 @@ bili_cmd = on_alconna(
             help_text="取消当前会话订阅",
         ),
         Subcommand("list", help_text="查看当前会话订阅列表"),
-        Subcommand(
-            "clear",
-            Args["confirm?", str],
-            help_text="清理当前已失效的群推送配置",
-        ),
         Subcommand("login", help_text="发起二维码登录"),
         Subcommand(
             "new",
@@ -77,7 +72,6 @@ bili_login_cmd = bili_cmd.dispatch(
     permission=SUPERUSER,
     block=True,
 )
-bili_clear_cmd = bili_cmd.dispatch("clear", permission=SUPERUSER, block=True)
 bili_sub_cmd = bili_cmd.dispatch(
     "sub",
     permission=PRIVATE | ADMIN() | SUPERUSER,

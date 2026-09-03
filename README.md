@@ -99,7 +99,6 @@
 | `bili sub <UID>`                | 私聊 / 管理 / 超管 | 为当前会话订阅指定 UP 主                         |
 | `bili unsub <UID / 名称>`       | 私聊 / 管理 / 超管 | 取消当前会话对指定 UP 主的订阅                   |
 | `bili list`                     |         无         | 查看当前会话订阅列表                             |
-| `bili clear [confirm]`          |        超管        | 扫描当前已失效推送场景，并在确认后批量清理       |
 | `bili login`                    |     私聊, 超管     | 发起二维码登录                                   |
 | `bili new <UID / 名称> [count]` |         无         | 主动查看某位 UP 主最近动态，默认 1 条，最多 5 条 |
 

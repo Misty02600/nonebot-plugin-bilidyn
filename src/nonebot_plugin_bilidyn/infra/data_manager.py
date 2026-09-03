@@ -8,13 +8,7 @@ from typing import TypeVar
 import msgspec
 import nonebot_plugin_localstore as store
 from boltons.fileutils import atomic_save
-from nonebot_plugin_uniref import (
-    SceneKind,
-    SceneRef,
-    UserRef,
-    decode_ref,
-    encode_ref,
-)
+from nonebot_plugin_uniref import UserRef, decode_ref, encode_ref
 
 from ..core.data_models import (
     CredentialData,
@@ -99,16 +93,6 @@ class DataManager:
         return [
             (decode_ref(key), destination)
             for key, destination in sorted(self._destinations.items())
-        ]
-
-    def list_group_destinations(
-        self,
-    ) -> list[tuple[SceneRef, DestinationConfig]]:
-        """返回群场景订阅归属。"""
-        return [
-            (ref, destination)
-            for ref, destination in self.list_destinations()
-            if isinstance(ref, SceneRef) and ref.type is SceneKind.GROUP
         ]
 
     def save_destinations(self) -> None:

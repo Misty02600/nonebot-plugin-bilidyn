@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采纳
+已采纳（人工清理部分由 [ADR-0004](0004-retain-unreachable-destinations.md) 替代）
 
 ## 日期
 
@@ -46,8 +46,8 @@
 - 实施情况：已落实。
 - 提交：`0e491bcb6252d750dc940297c9ab18de43445504`（2026-04-13）。
 - 自动推送实现：[`bot/polling.py`](../../src/nonebot_plugin_bilidyn/bot/polling.py) 中的 `check_dynamics`、`check_lives` 和 `_send_to_groups`。
-- 人工治理实现：[`bot/group_cleanup.py`](../../src/nonebot_plugin_bilidyn/bot/group_cleanup.py) 中的 `scan_stale_group_ids`、`cleanup_stale_groups`，以及 [`bot/handlers/cleanup.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/cleanup.py) 中的 `handle_clear`。
-- 验证证据：[`tests/units/plugin_test.py`](../../tests/units/plugin_test.py) 中的 `test_check_dynamics_sends_directly_by_config`、`test_send_to_groups_warns_on_action_failed` 和群场景扫描测试。
+- 当时的人工治理实现位于 `bot/group_cleanup.py` 和 `bot/handlers/cleanup.py`，后由 ADR-0004 移除。
+- 验证证据：[`tests/units/plugin_test.py`](../../tests/units/plugin_test.py) 中的直接发送与发送失败日志测试；当时的群场景扫描测试后随人工治理实现一并移除。
 
 ## 相关文档
 
