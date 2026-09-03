@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Bilibili Live Card</title>
     <style>
+      {% if font_uri %}
+      @font-face {
+        font-family: "BilidynCustom";
+        src: url("{{ font_uri }}");
+      }
+      {% endif %}
+
       :root {
         --primary: #00a1d6;
         --live-accent: #fb7299;
@@ -38,7 +45,7 @@
       * { box-sizing: border-box; margin: 0; padding: 0; }
 
       body {
-        font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        font-family: {% if font_uri %}"BilidynCustom", {% endif %}"Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
         width: calc(var(--canvas-width) + (var(--canvas-padding) * 2));
         padding: var(--canvas-padding);
         background: {{ card.background_gradient or "linear-gradient(160deg, #f2c8d6 0%, #f5c8d8 50%, #f0a8c4 100%)" }};

@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Bilibili Dynamic Card</title>
     <style>
+      {% if font_uri %}
+      @font-face {
+        font-family: "BilidynCustom";
+        src: url("{{ font_uri }}");
+      }
+      {% endif %}
+
       :root {
         --primary: #00a1d6;
         --grad-from: #c8e4f2;
@@ -56,8 +63,8 @@
       }
 
       body {
-        font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui,
-          sans-serif;
+        font-family: {% if font_uri %}"BilidynCustom", {% endif %}"Noto Sans SC",
+          "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
         width: calc(var(--canvas-width) + (var(--canvas-padding) * 2));
         padding: var(--canvas-padding);
         background: {{ card.background_gradient or "linear-gradient(160deg, #f4d7df 0%, #f6dce7 50%, #f6c9d6 100%)" }};

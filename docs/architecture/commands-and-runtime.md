@@ -50,4 +50,4 @@
 
 B 站接口明确返回 `-101` 时触发一次登录失效提醒。只有二维码重新登录、凭据校验或刷新成功，以及明确需要登录的请求成功后才解除去重；公开资料、逐 UP 动态和直播请求成功不代表登录恢复。提醒发送到最后一次成功登录的 UserRef，并由 UniRef 按 namespace 选择当前兼容 Bot；没有提醒目标或当前无法重建发送路径时只记录日志。
 
-`BILI_CHECK__DYNAMIC_MODE` 只接受 `per_up` 和 `follow_feed`，默认 `per_up`。后者会自动关注首次进入全局订阅的 UID；目标就是登录账号自身时跳过关注请求。退订、最后引用删除和切换模式都不会自动取关；启动或扫码换号同步中的单个 UID 失败不阻塞其他 UID，也不会切换检测路线。`BILI_CHECK__*` 配置轮询和低频时段，`BILI_RENDER__THEME_COLOR` 配置卡片主题色；订阅归属间连续发送固定间隔 0.5 秒。具体字段见 [`config.py`](../../src/nonebot_plugin_bilidyn/config.py)。
+`BILI_CHECK__DYNAMIC_MODE` 只接受 `per_up` 和 `follow_feed`，默认 `per_up`。后者会自动关注首次进入全局订阅的 UID；目标就是登录账号自身时跳过关注请求。退订、最后引用删除和切换模式都不会自动取关；启动或扫码换号同步中的单个 UID 失败不阻塞其他 UID，也不会切换检测路线。`BILI_CHECK__*` 配置轮询和低频时段，`BILI_RENDER__THEME_COLOR` 配置卡片主题色。`BILI_RENDER__FONT_FILE` 可配置字体：裸文件名从 localstore 插件配置目录的 `fonts/` 读取，带路径的相对值从 Bot 启动目录读取，绝对路径直接使用；字体不可用时记录一次警告并回退默认字体。渲染配置变更需重启，订阅归属间连续发送固定间隔 0.5 秒。具体字段见 [`config.py`](../../src/nonebot_plugin_bilidyn/config.py)。
