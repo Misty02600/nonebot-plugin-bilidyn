@@ -72,6 +72,20 @@ def test_bili_command_supports_remaining_aliases():
     assert atall_result.matched is False
 
 
+def test_login_matcher_only_accepts_private_sessions():
+    """测试二维码登录命令仅匹配私聊会话。"""
+    from nonebot_plugin_uninfo import SceneType
+
+    from nonebot_plugin_bilidyn.bot.matcher import _is_private_session
+
+    private = SimpleNamespace(scene=SimpleNamespace(type=SceneType.PRIVATE))
+    group = SimpleNamespace(scene=SimpleNamespace(type=SceneType.GROUP))
+
+    assert _is_private_session(private)
+    assert not _is_private_session(group)
+    assert not _is_private_session(None)
+
+
 def test_resolve_target_matches_current_ref_only(monkeypatch, tmp_path):
     """测试名称匹配只在当前订阅归属中进行。"""
     from nonebot_plugin_uniref import SceneKind, SceneRef
@@ -254,41 +268,33 @@ async def test_ensure_credential_valid_warns_without_stored_login(monkeypatch):
     assert warnings == ["未找到可用的 B 站凭据，如未登录，请超管执行 bili login"]
 
 
-def test_get_login_notice_superuser_uses_sorted_first(monkeypatch):
-    """测试登录失效提醒只会选用排序后的首个超管。"""
-    from nonebot_plugin_bilidyn.infra.auth import get_login_notice_superuser
-
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.get_superusers",
-        lambda: frozenset({"30002", "30001"}),
-    )
-
-    assert get_login_notice_superuser() == "30001"
-
-
 @pytest.mark.asyncio
-async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypatch):
-    """测试同一轮登录失效只私聊首个超管一次。"""
+async def test_notify_login_invalid_once_uses_last_login_ref(monkeypatch):
+    """测试同一轮登录失效只向最后一次登录场景提醒一次。"""
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.infra import auth
     from nonebot_plugin_bilidyn.infra.auth import (
         notify_login_invalid_once,
         reset_login_invalid_notify_state,
     )
 
-    calls: list[tuple[str, dict[str, int | str]]] = []
+    notice_ref = UserRef("QQClient", "30001")
+    target = object()
+    calls: list[tuple[str, object]] = []
 
-    class FakeBot:
-        async def call_api(self, action: str, **params):
-            calls.append((action, params))
-            return {"message_id": 1}
+    async def fake_send(message, *, target):
+        calls.append((str(message), target))
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.get_superusers",
-        lambda: frozenset({"30002", "30001"}),
+        auth.data_manager,
+        "get_login_notice_ref",
+        lambda: notice_ref,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth._iter_active_onebot11_bots",
-        lambda: [FakeBot()],
+        auth, "ref_to_target", lambda ref: target if ref == notice_ref else None
     )
+    monkeypatch.setattr(auth.UniMessage, "send", fake_send)
 
     reset_login_invalid_notify_state()
     try:
@@ -299,7 +305,7 @@ async def test_notify_login_invalid_once_only_notifies_first_superuser(monkeypat
 
     assert first is True
     assert second is False
-    assert calls == [("send_private_msg", {"user_id": 30001, "message": "登录失效"})]
+    assert calls == [("登录失效", target)]
 
 
 @pytest.mark.asyncio
@@ -354,23 +360,17 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
 
 @pytest.mark.asyncio
 async def test_wait_for_qr_login_result_times_out(monkeypatch):
-    """测试二维码登录会在超时后结束并清理会话。"""
+    """测试二维码登录会在超时后结束等待。"""
     from bilibili_api import login_v2
 
     from nonebot_plugin_bilidyn.bot.handlers.login import _wait_for_qr_login_result
 
-    cleared: list[str] = []
-
-    async def fake_poll_qr_login(user_id: str):
+    async def fake_poll_qr_login():
         return login_v2.QrCodeLoginEvents.SCAN, None
 
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.handlers.login.poll_qr_login",
         fake_poll_qr_login,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.login.cancel_qr_login",
-        lambda user_id: cleared.append(user_id) or True,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.handlers.login._LOGIN_POLL_INTERVAL_SECONDS",
@@ -381,11 +381,51 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
         0.01,
     )
 
-    message, credential = await _wait_for_qr_login_result("20000")
+    message, credential = await _wait_for_qr_login_result()
 
     assert message == "登录失败 二维码已过期"
     assert credential is None
-    assert cleared == ["20000"]
+
+
+@pytest.mark.asyncio
+async def test_qr_login_is_global_single_flight(monkeypatch):
+    """测试二维码登录完成凭据启用前不会被另一流程覆盖。"""
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
+    from nonebot_plugin_bilidyn.infra import qr_login
+
+    credential = CredentialData(sessdata="new-session")
+
+    class FakeQrLoginClient:
+        async def generate_qrcode(self) -> None:
+            return None
+
+        def get_qrcode_picture_bytes(self) -> bytes:
+            return b"qr-image"
+
+        async def check_state(self):
+            return qr_login.QrCodeLoginEvents.DONE
+
+        def get_credential_data(self) -> CredentialData:
+            return credential
+
+    monkeypatch.setattr(qr_login, "QrCodeLoginClient", FakeQrLoginClient)
+    qr_login.close_qr_login()
+    try:
+        assert await qr_login.start_qr_login() == b"qr-image"
+        with pytest.raises(qr_login.QrLoginInProgressError):
+            await qr_login.start_qr_login()
+
+        state, result = await qr_login.poll_qr_login()
+        assert state is qr_login.QrCodeLoginEvents.DONE
+        assert result is credential
+
+        with pytest.raises(qr_login.QrLoginInProgressError):
+            await qr_login.start_qr_login()
+    finally:
+        qr_login.close_qr_login()
+
+    assert await qr_login.start_qr_login() == b"qr-image"
+    qr_login.close_qr_login()
 
 
 @pytest.mark.asyncio
@@ -442,6 +482,35 @@ def test_data_manager_persists_user_ref_subscriptions(tmp_path):
     assert restored.remove_destination_subscription(first_user, 12345)
     assert restored.get_destination_refs_by_target(12345) == []
     assert restored.get_target(12345) is None
+
+
+def test_data_manager_persists_login_notice_ref(tmp_path):
+    """测试新登录保存提醒场景，凭据刷新和清空不会覆盖该场景。"""
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
+    from nonebot_plugin_bilidyn.infra.data_manager import DataManager
+
+    notice_ref = UserRef("QQClient", "10001")
+    manager = DataManager(tmp_path)
+    manager.save_login_credential(
+        CredentialData(sessdata="initial"),
+        notice_ref,
+    )
+
+    restored = DataManager(tmp_path)
+    assert restored.get_credential_data().sessdata == "initial"
+    assert restored.get_login_notice_ref() == notice_ref
+
+    restored.save_credential_data(CredentialData(sessdata="refreshed"))
+    refreshed = DataManager(tmp_path)
+    assert refreshed.get_credential_data().sessdata == "refreshed"
+    assert refreshed.get_login_notice_ref() == notice_ref
+
+    refreshed.clear_credential_data()
+    cleared = DataManager(tmp_path)
+    assert not cleared.get_credential_data().is_configured()
+    assert cleared.get_login_notice_ref() == notice_ref
 
 
 def test_duplicate_subscription_repairs_missing_target(tmp_path):
@@ -1912,8 +1981,7 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
     )
     sleep_calls: list[float] = []
 
-    async def fake_poll_qr_login(user_id: str):
-        assert user_id == "20000"
+    async def fake_poll_qr_login():
         return next(states)
 
     async def fake_sleep(seconds: float) -> None:
@@ -1927,7 +1995,7 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
         "nonebot_plugin_bilidyn.bot.handlers.login.asyncio.sleep", fake_sleep
     )
 
-    message, result = await _wait_for_qr_login_result("20000")
+    message, result = await _wait_for_qr_login_result()
 
     assert message == "登录成功!"
     assert result == credential
@@ -1949,8 +2017,7 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
     )
     sleep_calls: list[float] = []
 
-    async def fake_poll_qr_login(user_id: str):
-        assert user_id == "20000"
+    async def fake_poll_qr_login():
         return next(states)
 
     async def fake_sleep(seconds: float) -> None:
@@ -1964,7 +2031,7 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
         "nonebot_plugin_bilidyn.bot.handlers.login.asyncio.sleep", fake_sleep
     )
 
-    message, result = await _wait_for_qr_login_result("20000")
+    message, result = await _wait_for_qr_login_result()
 
     assert message == "登录失败 二维码已过期"
     assert result is None

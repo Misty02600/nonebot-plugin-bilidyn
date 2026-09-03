@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Protocol, cast
 
 from bilibili_api import Credential
 from bilibili_api.exceptions import ResponseCodeException
-from nonebot import get_bots, logger
+from nonebot import logger
+from nonebot.exception import ActionFailed
+from nonebot_plugin_alconna.uniseg import SerializeFailed, UniMessage
+from nonebot_plugin_uniref import encode_ref, ref_to_target
 
 from ..core.data_models import CredentialData
-from ..dependencies import get_superusers
 from .bili_client import (
     build_credential,
     check_credential_refresh,
@@ -21,40 +22,9 @@ from .bili_client import (
 )
 from .data_manager import data_manager
 
-_LOGIN_INVALID_NOTIFY_MESSAGE = "B站登录已失效，请超管执行 bili login 重新登录"
+_LOGIN_INVALID_NOTIFY_MESSAGE = "B站登录已失效，请执行 bili login 重新登录"
 _login_invalid_notified = False
 _login_invalid_notify_lock = asyncio.Lock()
-
-
-class _PrivateMessageBot(Protocol):
-    async def call_api(self, api: str, **data: Any) -> Any: ...
-
-
-def _get_onebot11_bot_class():
-    try:
-        from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
-    except Exception:
-        return None
-    return OneBotV11Bot
-
-
-def _iter_active_onebot11_bots() -> list[_PrivateMessageBot]:
-    onebot11_bot = _get_onebot11_bot_class()
-    if onebot11_bot is None:
-        return []
-    return [
-        cast(_PrivateMessageBot, bot)
-        for bot in get_bots().values()
-        if isinstance(bot, onebot11_bot)
-    ]
-
-
-def get_login_notice_superuser() -> str | None:
-    """返回用于接收登录失效提醒的超管 ID。"""
-    superusers = get_superusers()
-    if not superusers:
-        return None
-    return sorted(superusers)[0]
 
 
 def is_login_invalid_error(exc: Exception) -> bool:
@@ -65,7 +35,7 @@ def is_login_invalid_error(exc: Exception) -> bool:
 async def notify_login_invalid_once(
     message: str = _LOGIN_INVALID_NOTIFY_MESSAGE,
 ) -> bool:
-    """在当前失效周期内仅提醒一次超管重新登录。"""
+    """在当前失效周期内仅向最后一次登录场景提醒一次。"""
     global _login_invalid_notified
 
     async with _login_invalid_notify_lock:
@@ -73,32 +43,19 @@ async def notify_login_invalid_once(
             return False
         _login_invalid_notified = True
 
-    superuser = get_login_notice_superuser()
-    if superuser is None:
-        logger.warning(f"{message}，但当前未配置 SUPERUSERS，无法发送私聊提醒")
-        return False
-
     try:
-        user_id = int(superuser)
-    except ValueError:
-        logger.warning(
-            f"{message}，但首个 SUPERUSER {superuser!r} 不是数字，无法发送私聊提醒"
-        )
-        return False
-
-    bots = _iter_active_onebot11_bots()
-    if not bots:
-        logger.warning(
-            f"{message}，但当前没有可用的 OneBot V11 连接，无法私聊超管 {superuser}"
-        )
-        return False
-
-    try:
-        await bots[0].call_api("send_private_msg", user_id=user_id, message=message)
-        logger.warning(f"{message}，已提醒首个超管 {superuser}")
+        notice_ref = data_manager.get_login_notice_ref()
+        if notice_ref is None:
+            logger.warning(f"{message}，但尚无成功登录场景，无法发送提醒")
+            return False
+        await UniMessage(message).send(target=ref_to_target(notice_ref))
+        logger.warning(f"{message}，已提醒登录场景 {encode_ref(notice_ref)}")
         return True
+    except (ActionFailed, SerializeFailed) as exc:
+        logger.warning(f"{message}，但登录场景当前不可达: {exc!r}")
+        return False
     except Exception:
-        logger.exception(f"检测到 B 站登录失效，但私聊超管 {superuser} 失败")
+        logger.exception("检测到 B 站登录失效，但向登录场景发送提醒失败")
         return False
 
 

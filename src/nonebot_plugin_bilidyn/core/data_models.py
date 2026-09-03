@@ -171,3 +171,10 @@ class CredentialData(msgspec.Struct, omit_defaults=True):
             bool: 是否至少存在 SESSDATA。
         """
         return bool(self.sessdata)
+
+
+class LoginState(msgspec.Struct, omit_defaults=True):
+    """二维码登录持久化状态。"""
+
+    credential: CredentialData = msgspec.field(default_factory=CredentialData)
+    notice_ref: str = ""

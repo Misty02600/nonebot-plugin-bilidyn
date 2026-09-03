@@ -7,6 +7,7 @@ from typing import Literal
 
 from bilibili_api import Credential
 from nonebot import logger
+from nonebot_plugin_uniref import UserRef
 
 from ..config import DynamicMode
 from ..core.data_models import CredentialData
@@ -83,12 +84,13 @@ async def activate_login_credential(
     credential: CredentialData,
     *,
     dynamic_mode: DynamicMode,
+    notice_ref: UserRef,
 ) -> None:
-    """先同步新账号关注，再持久化并启用二维码登录凭据。"""
+    """先同步新账号关注，再持久化凭据及登录场景。"""
     await sync_followed_targets(
         build_credential(credential),
         dynamic_mode=dynamic_mode,
         trigger="qr_login",
     )
-    data_manager.save_credential_data(credential)
+    data_manager.save_login_credential(credential, notice_ref)
     reset_login_invalid_notify_state()

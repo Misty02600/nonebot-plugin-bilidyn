@@ -5,8 +5,17 @@ from typing import Annotated
 from arclet.alconna import Alconna, Args, Subcommand
 from nonebot.params import Depends
 from nonebot.permission import SUPERUSER
+from nonebot.rule import Rule
 from nonebot_plugin_alconna import on_alconna
-from nonebot_plugin_uninfo import ADMIN, GROUP, GUILD, PRIVATE
+from nonebot_plugin_uninfo import (
+    ADMIN,
+    GROUP,
+    GUILD,
+    PRIVATE,
+    SceneType,
+    Session,
+    UniSession,
+)
 
 from ..dependencies import get_dynamic_route_policy
 from ..policies import DynamicRoutePolicy
@@ -50,6 +59,11 @@ DynamicRoutePolicyDep = Annotated[
     Depends(get_dynamic_route_policy),
 ]
 
+
+def _is_private_session(session: Session | None = UniSession()) -> bool:
+    return session is not None and session.scene.type is SceneType.PRIVATE
+
+
 bili_help_cmd = bili_cmd.dispatch("help", or_not=True, block=True)
 bili_new_cmd = bili_cmd.dispatch("new", block=True)
 bili_list_cmd = bili_cmd.dispatch(
@@ -57,7 +71,12 @@ bili_list_cmd = bili_cmd.dispatch(
     permission=PRIVATE | GROUP | GUILD,
     block=True,
 )
-bili_login_cmd = bili_cmd.dispatch("login", permission=SUPERUSER, block=True)
+bili_login_cmd = bili_cmd.dispatch(
+    "login",
+    rule=Rule(_is_private_session),
+    permission=SUPERUSER,
+    block=True,
+)
 bili_clear_cmd = bili_cmd.dispatch("clear", permission=SUPERUSER, block=True)
 bili_sub_cmd = bili_cmd.dispatch(
     "sub",

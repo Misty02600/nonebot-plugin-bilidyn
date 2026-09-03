@@ -4,25 +4,31 @@ import asyncio
 
 from nonebot.adapters import Bot, Event
 from nonebot_plugin_alconna.uniseg import UniMessage
+from nonebot_plugin_uninfo import Session, UniSession
+from nonebot_plugin_uniref import UserRef
 
 from ...application.follow_sync import activate_login_credential
 from ...core.data_models import CredentialData
 from ...infra.bili_client import QrCodeLoginEvents
-from ...infra.qr_login import cancel_qr_login, poll_qr_login, start_qr_login
+from ...infra.qr_login import (
+    QrLoginInProgressError,
+    close_qr_login,
+    poll_qr_login,
+    start_qr_login,
+)
 from ..matcher import DynamicRoutePolicyDep, bili_login_cmd
+from ..scene import SubscriptionSceneError, resolve_subscription_context
 
 _LOGIN_POLL_INTERVAL_SECONDS = 3.0
 _LOGIN_TIMEOUT_SECONDS = 180.0
 
 
-async def _wait_for_qr_login_result(
-    operator_id: str,
-) -> tuple[str, CredentialData | None]:
+async def _wait_for_qr_login_result() -> tuple[str, CredentialData | None]:
     """等待二维码登录结束。"""
     try:
         async with asyncio.timeout(_LOGIN_TIMEOUT_SECONDS):
             while True:
-                state, credential = await poll_qr_login(operator_id)
+                state, credential = await poll_qr_login()
                 if state is None:
                     return "登录失败 登录会话已结束", None
                 if state == QrCodeLoginEvents.DONE:
@@ -33,7 +39,6 @@ async def _wait_for_qr_login_result(
                     return "登录失败 二维码已过期", None
                 await asyncio.sleep(_LOGIN_POLL_INTERVAL_SECONDS)
     except TimeoutError:
-        cancel_qr_login(operator_id)
         return "登录失败 二维码已过期", None
 
 
@@ -42,16 +47,33 @@ async def handle_login(
     bot: Bot,
     event: Event,
     route_policy: DynamicRoutePolicyDep,
+    session: Session = UniSession(),
 ) -> None:
-    operator_id = event.get_user_id()
-    image = await start_qr_login(operator_id)
-    await (
-        UniMessage.image(raw=image) + "\n请使用BiliBili手机APP扫码登录 3分钟有效"
-    ).send(target=event, bot=bot)
-    message, credential = await _wait_for_qr_login_result(operator_id)
-    if credential is not None:
-        await activate_login_credential(
-            credential,
-            dynamic_mode=route_policy.dynamic_mode,
-        )
+    try:
+        context = resolve_subscription_context(bot, session, event)
+    except SubscriptionSceneError:
+        await bili_login_cmd.finish("当前私聊暂不支持二维码登录")
+
+    if not isinstance(context.ref, UserRef):
+        await bili_login_cmd.finish("请在私聊中执行 bili login")
+
+    try:
+        image = await start_qr_login()
+    except QrLoginInProgressError:
+        await bili_login_cmd.finish("已有二维码登录正在进行，请稍后再试")
+
+    try:
+        await (
+            UniMessage.image(raw=image) + "\n请使用BiliBili手机APP扫码登录 3分钟有效"
+        ).send(target=event, bot=bot)
+        message, credential = await _wait_for_qr_login_result()
+        if credential is not None:
+            await activate_login_credential(
+                credential,
+                dynamic_mode=route_policy.dynamic_mode,
+                notice_ref=context.ref,
+            )
+    finally:
+        close_qr_login()
+
     await bili_login_cmd.finish(message)

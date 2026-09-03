@@ -1,12 +1,11 @@
 """NoneBot 启动配置的加载与运行期策略组装。"""
 
-from nonebot import get_driver, get_plugin_config
+from nonebot import get_plugin_config
 
 from .config import Config
 from .policies import DynamicRoutePolicy, PushPolicy, SchedulerPolicy
 
 _plugin_config = get_plugin_config(Config)
-_global_config = get_driver().config
 
 _dynamic_route_policy = DynamicRoutePolicy(
     dynamic_mode=_plugin_config.bili_check.dynamic_mode,
@@ -20,7 +19,6 @@ _scheduler_policy = SchedulerPolicy(
     low_speed_multiplier=_plugin_config.bili_check.low_speed_multiplier,
 )
 _push_policy = PushPolicy(interval=_plugin_config.bili_push.push_interval)
-_superusers = frozenset(str(user_id) for user_id in _global_config.superusers)
 
 
 def get_dynamic_route_policy() -> DynamicRoutePolicy:
@@ -33,7 +31,3 @@ def get_scheduler_policy() -> SchedulerPolicy:
 
 def get_push_policy() -> PushPolicy:
     return _push_policy
-
-
-def get_superusers() -> frozenset[str]:
-    return _superusers

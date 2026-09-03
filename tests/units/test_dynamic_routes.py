@@ -69,10 +69,13 @@ async def test_existing_relation_is_not_followed_again(monkeypatch, attribute: i
 @pytest.mark.asyncio
 async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
     """测试二维码新凭据先完成关注同步，再保存并启用。"""
+    from nonebot_plugin_uniref import UserRef
+
     from nonebot_plugin_bilidyn.application import follow_sync
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
 
     credential_data = CredentialData(sessdata="new-session")
+    notice_ref = UserRef("QQClient", "10001")
     sdk_credential = object()
     events: list[tuple[str, object]] = []
 
@@ -87,13 +90,14 @@ async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
         assert trigger == "qr_login"
         events.append(("sync", trigger))
 
-    def fake_save(data: CredentialData):
+    def fake_save(data: CredentialData, ref: UserRef):
         assert data is credential_data
+        assert ref == notice_ref
         events.append(("save", data))
 
     monkeypatch.setattr(follow_sync, "build_credential", fake_build)
     monkeypatch.setattr(follow_sync, "sync_followed_targets", fake_sync)
-    monkeypatch.setattr(follow_sync.data_manager, "save_credential_data", fake_save)
+    monkeypatch.setattr(follow_sync.data_manager, "save_login_credential", fake_save)
     monkeypatch.setattr(
         follow_sync,
         "reset_login_invalid_notify_state",
@@ -103,6 +107,7 @@ async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
     await follow_sync.activate_login_credential(
         credential_data,
         dynamic_mode="follow_feed",
+        notice_ref=notice_ref,
     )
 
     assert [name for name, _value in events] == ["build", "sync", "save", "reset"]

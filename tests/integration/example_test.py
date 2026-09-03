@@ -1,12 +1,10 @@
 """集成测试。"""
 
+from types import SimpleNamespace
+
 import pytest
-from nonebot.adapters.onebot.v11 import Adapter as OneBotV11Adapter
-from nonebot.adapters.onebot.v11 import Bot as OneBotV11Bot
 from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message, PrivateMessageEvent
 from nonebot.adapters.onebot.v11.event import Sender
-from nonebot.permission import Permission
-from nonebug import App
 
 _msg_ids = iter(range(1_000_000))
 
@@ -114,17 +112,25 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_bili_login_command_with_nonebug(app: App, monkeypatch):
-    """测试 Alconna 登录子命令会调用二维码登录用例并结束会话。"""
+async def test_bili_login_handler_activates_credential_for_private_ref(monkeypatch):
+    """测试登录处理器保存触发私聊，并始终释放全局登录流程。"""
+    from nonebot_plugin_uniref import UserRef
+
     from nonebot_plugin_bilidyn.bot import matcher
     from nonebot_plugin_bilidyn.bot.handlers import login
+    from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
+    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
     credential = CredentialData(sessdata="new-session")
+    notice_ref = UserRef("QQClient", "20000")
     events: list[tuple[str, object]] = []
 
-    async def fake_start_qr_login(operator_id: str) -> bytes:
-        events.append(("start", operator_id))
+    class FinishSignal(Exception):
+        pass
+
+    async def fake_start_qr_login() -> bytes:
+        events.append(("start", None))
         return b"qr-image"
 
     async def fake_send(_message, *, target, bot) -> None:
@@ -132,22 +138,35 @@ async def test_bili_login_command_with_nonebug(app: App, monkeypatch):
         assert bot.self_id == "10000"
         events.append(("qr", target.get_user_id()))
 
-    async def fake_wait_for_qr_login_result(operator_id: str):
-        events.append(("wait", operator_id))
+    async def fake_finish(message: str) -> None:
+        raise FinishSignal(message)
+
+    async def fake_wait_for_qr_login_result():
+        events.append(("wait", None))
         return "登录成功!", credential
+
+    def fake_close_qr_login() -> None:
+        events.append(("close", None))
 
     async def fake_activate_login_credential(
         data: CredentialData,
         *,
         dynamic_mode: str,
+        notice_ref: UserRef,
     ) -> None:
         assert data is credential
         assert dynamic_mode == "per_up"
+        assert notice_ref == UserRef("QQClient", "20000")
         events.append(("activate", dynamic_mode))
 
     monkeypatch.setattr(login, "start_qr_login", fake_start_qr_login)
-    monkeypatch.setattr(matcher.bili_login_cmd, "permission", Permission())
+    monkeypatch.setattr(login, "close_qr_login", fake_close_qr_login)
     monkeypatch.setattr(login.UniMessage, "send", fake_send)
+    monkeypatch.setattr(
+        login,
+        "resolve_subscription_context",
+        lambda *_args: SubscriptionContext(notice_ref, "当前私聊"),
+    )
     monkeypatch.setattr(
         login,
         "_wait_for_qr_login_result",
@@ -158,19 +177,21 @@ async def test_bili_login_command_with_nonebug(app: App, monkeypatch):
         "activate_login_credential",
         fake_activate_login_credential,
     )
+    monkeypatch.setattr(matcher.bili_login_cmd, "finish", fake_finish)
 
-    async with app.test_matcher([matcher.bili_cmd, matcher.bili_login_cmd]) as ctx:
-        adapter = ctx.create_adapter(base=OneBotV11Adapter)
-        bot = ctx.create_bot(base=OneBotV11Bot, adapter=adapter, self_id="10000")
-        event = _create_private_event("/bili login")
-
-        ctx.receive_event(bot, event)
-        ctx.should_call_send(event, "登录成功!")
-        ctx.should_finished(matcher.bili_login_cmd)
+    event = _create_private_event("/bili login")
+    with pytest.raises(FinishSignal, match="登录成功"):
+        await login.handle_login(
+            SimpleNamespace(self_id="10000"),
+            event,
+            DynamicRoutePolicy(dynamic_mode="per_up"),
+            SimpleNamespace(),
+        )
 
     assert events == [
-        ("start", "20000"),
+        ("start", None),
         ("qr", "20000"),
-        ("wait", "20000"),
+        ("wait", None),
         ("activate", "per_up"),
+        ("close", None),
     ]

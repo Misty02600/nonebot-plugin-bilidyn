@@ -8,11 +8,18 @@ from typing import TypeVar
 import msgspec
 import nonebot_plugin_localstore as store
 from boltons.fileutils import atomic_save
-from nonebot_plugin_uniref import SceneKind, SceneRef, decode_ref, encode_ref
+from nonebot_plugin_uniref import (
+    SceneKind,
+    SceneRef,
+    UserRef,
+    decode_ref,
+    encode_ref,
+)
 
 from ..core.data_models import (
     CredentialData,
     DestinationConfig,
+    LoginState,
     ProfileDetails,
     Subscription,
     SubscriptionRef,
@@ -44,7 +51,7 @@ class DataManager:
             dict[str, DestinationConfig],
         )
         self._targets = self._load(self._targets_path, dict[str, TargetState])
-        self._credential = self._load(self._credential_path, CredentialData)
+        self._login_state = self._load(self._credential_path, LoginState)
 
     # region 编解码
 
@@ -386,17 +393,51 @@ class DataManager:
 
     def get_credential_data(self) -> CredentialData:
         """读取持久化凭据。"""
-        return self._credential
+        return self._login_state.credential
+
+    def get_login_notice_ref(self) -> UserRef | None:
+        """读取最后一次成功登录所在的私聊引用。"""
+        if not self._login_state.notice_ref:
+            return None
+        ref = decode_ref(self._login_state.notice_ref)
+        if not isinstance(ref, UserRef):
+            raise ValueError("登录提醒目标必须是 UserRef")
+        return ref
 
     def save_credential_data(self, credential: CredentialData) -> None:
-        """保存持久化凭据。"""
-        self._credential = credential
-        self._save(self._credential_path, credential)
+        """保存刷新后的凭据，并保留登录提醒目标。"""
+        self._save_login_state(
+            LoginState(
+                credential=credential,
+                notice_ref=self._login_state.notice_ref,
+            )
+        )
+
+    def save_login_credential(
+        self,
+        credential: CredentialData,
+        notice_ref: UserRef,
+    ) -> None:
+        """保存新登录凭据及其失效提醒目标。"""
+        self._save_login_state(
+            LoginState(
+                credential=credential,
+                notice_ref=encode_ref(notice_ref),
+            )
+        )
 
     def clear_credential_data(self) -> None:
-        """清空持久化凭据。"""
-        self._credential = CredentialData()
-        self._save(self._credential_path, self._credential)
+        """清空持久化凭据，并保留最后一次登录场景。"""
+        self._save_login_state(LoginState(notice_ref=self._login_state.notice_ref))
+
+    def _save_login_state(self, state: LoginState) -> None:
+        previous = self._login_state
+        self._login_state = state
+        try:
+            self._save(self._credential_path, state)
+        except Exception:
+            self._login_state = previous
+            raise
 
     # endregion
 

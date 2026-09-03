@@ -3,6 +3,7 @@
 from .data_models import (
     CredentialData,
     DestinationConfig,
+    LoginState,
     Subscription,
     SubscriptionRef,
     TargetState,
@@ -11,6 +12,7 @@ from .data_models import (
 __all__ = [
     "CredentialData",
     "DestinationConfig",
+    "LoginState",
     "Subscription",
     "SubscriptionRef",
     "TargetState",
