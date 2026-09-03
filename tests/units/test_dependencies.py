@@ -1,7 +1,6 @@
 def test_runtime_dependencies_are_shared_instances():
     """测试 composition root 为各入口提供同一组运行时服务。"""
-    from nonebot_plugin_bilidyn.config import Config
-    from nonebot_plugin_bilidyn.dependencies import (
+    from nonebot_plugin_bilidyn.bot.dependencies import (
         dynamic_mode,
         get_auth_service,
         get_bili_client,
@@ -12,6 +11,7 @@ def test_runtime_dependencies_are_shared_instances():
         get_live_room_sync_service,
         get_qr_login_service,
     )
+    from nonebot_plugin_bilidyn.config import Config
     from nonebot_plugin_bilidyn.infra.auth import AuthService
     from nonebot_plugin_bilidyn.infra.bili_client import BiliClient
     from nonebot_plugin_bilidyn.infra.data_manager import DataManager

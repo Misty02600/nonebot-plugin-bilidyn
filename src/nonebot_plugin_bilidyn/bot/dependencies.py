@@ -1,4 +1,4 @@
-"""插件运行时依赖的集中组装与提供。"""
+"""NoneBot 运行时依赖的集中组装与提供。"""
 
 from pathlib import Path
 from typing import Annotated
@@ -7,14 +7,14 @@ import nonebot_plugin_localstore as store
 from nonebot import get_plugin_config, logger
 from nonebot.params import Depends
 
-from .application.follow_sync import FollowSyncService
-from .application.live_room_sync import LiveRoomSyncService
-from .config import Config, DynamicMode
-from .infra.auth import AuthService
-from .infra.bili_client import BiliClient
-from .infra.data_manager import DataManager
-from .infra.qr_login import QrLoginService
-from .render.messages import CardRenderer
+from ..application.follow_sync import FollowSyncService
+from ..application.live_room_sync import LiveRoomSyncService
+from ..config import Config, DynamicMode
+from ..infra.auth import AuthService
+from ..infra.bili_client import BiliClient
+from ..infra.data_manager import DataManager
+from ..infra.qr_login import QrLoginService
+from ..render.messages import CardRenderer
 
 _SUPPORTED_FONT_SUFFIXES = {".otf", ".ttf", ".woff", ".woff2"}
 

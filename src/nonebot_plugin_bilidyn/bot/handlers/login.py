@@ -8,13 +8,13 @@ from nonebot_plugin_uninfo import Session, UniSession
 from nonebot_plugin_uniref import UserRef
 
 from ...core.data_models import CredentialData
-from ...dependencies import (
+from ...infra.bili_client import QrCodeLoginEvents
+from ...infra.qr_login import QrLoginInProgressError, QrLoginService
+from ..dependencies import (
     FollowSyncServiceDep,
     QrLoginServiceDep,
     dynamic_mode,
 )
-from ...infra.bili_client import QrCodeLoginEvents
-from ...infra.qr_login import QrLoginInProgressError, QrLoginService
 from ..matcher import bili_login_cmd
 from ..scene import SubscriptionSceneError, resolve_subscription_context
 

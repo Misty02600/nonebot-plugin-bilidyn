@@ -4,7 +4,10 @@ from functools import partial
 
 from nonebot import get_driver
 
-from ..dependencies import (
+from . import handlers as handlers
+from . import lifecycle as lifecycle
+from . import matcher as matcher
+from .dependencies import (
     get_auth_service,
     get_bili_client,
     get_card_renderer,
@@ -13,9 +16,6 @@ from ..dependencies import (
     get_follow_sync_service,
     get_live_room_sync_service,
 )
-from . import handlers as handlers
-from . import lifecycle as lifecycle
-from . import matcher as matcher
 
 get_driver().on_startup(
     partial(

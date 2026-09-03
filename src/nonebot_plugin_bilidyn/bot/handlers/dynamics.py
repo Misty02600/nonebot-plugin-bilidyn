@@ -6,16 +6,16 @@ from nonebot_plugin_alconna import Query
 from nonebot_plugin_alconna.uniseg import UniMessage
 from nonebot_plugin_uninfo import Session, UniSession
 
-from ...dependencies import (
+from ...infra.auth import AuthService, is_login_invalid_error
+from ...infra.bili_client import BiliClient
+from ...infra.data_manager import DataManager
+from ...render.messages import CardRenderer
+from ..dependencies import (
     AuthServiceDep,
     BiliClientDep,
     CardRendererDep,
     DataManagerDep,
 )
-from ...infra.auth import AuthService, is_login_invalid_error
-from ...infra.bili_client import BiliClient
-from ...infra.data_manager import DataManager
-from ...render.messages import CardRenderer
 from ..matcher import bili_new_cmd
 from ..scene import SubscriptionSceneError, resolve_subscription_context
 from ..target_resolution import resolve_uid_input_or_finish

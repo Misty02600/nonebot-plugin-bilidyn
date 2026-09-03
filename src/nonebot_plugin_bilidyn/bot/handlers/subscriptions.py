@@ -13,15 +13,15 @@ from ...core.profile import (
     extract_profile_from_user_info,
     format_profile_summary,
 )
-from ...dependencies import (
+from ...infra.auth import AuthService, is_login_invalid_error
+from ...infra.bili_client import BiliClient
+from ...infra.data_manager import DataManager
+from ..dependencies import (
     AuthServiceDep,
     BiliClientDep,
     DataManagerDep,
     dynamic_mode,
 )
-from ...infra.auth import AuthService, is_login_invalid_error
-from ...infra.bili_client import BiliClient
-from ...infra.data_manager import DataManager
 from ..matcher import (
     bili_cmd,
     bili_list_cmd,

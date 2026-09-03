@@ -10,7 +10,7 @@ def _create_font(path: Path) -> Path:
 
 
 def test_resolve_render_font_uri_supports_all_path_modes(monkeypatch, tmp_path):
-    from nonebot_plugin_bilidyn import dependencies
+    from nonebot_plugin_bilidyn.bot import dependencies
 
     config_dir = tmp_path / "config" / "nonebot_plugin_bilidyn"
     local_font = _create_font(config_dir / "fonts" / "local.ttf")
@@ -33,7 +33,7 @@ def test_resolve_render_font_uri_supports_all_path_modes(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("font_file", ["missing.ttf", "unsupported.txt"])
 def test_invalid_font_warns_once_and_falls_back(monkeypatch, tmp_path, font_file):
-    from nonebot_plugin_bilidyn import dependencies
+    from nonebot_plugin_bilidyn.bot import dependencies
 
     warnings: list[tuple[str, tuple[object, ...]]] = []
     monkeypatch.setattr(dependencies.store, "get_plugin_config_dir", lambda: tmp_path)
@@ -48,7 +48,7 @@ def test_invalid_font_warns_once_and_falls_back(monkeypatch, tmp_path, font_file
 
 
 def test_empty_font_config_uses_default_without_warning(monkeypatch):
-    from nonebot_plugin_bilidyn import dependencies
+    from nonebot_plugin_bilidyn.bot import dependencies
 
     monkeypatch.setattr(
         dependencies.logger,
