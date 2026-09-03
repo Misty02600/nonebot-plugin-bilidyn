@@ -185,7 +185,6 @@ async def _check_per_up_target(
             credential,
             get_user_dynamics_new,
         )
-        reset_login_invalid_notify_state()
     except DynamicFetchError as exc:
         if is_login_invalid_error(exc.cause):
             await notify_login_invalid_once()
@@ -342,7 +341,6 @@ async def check_lives() -> None:
             continue
         try:
             info = await get_live_room_info(target.live_room_id, credential)
-            reset_login_invalid_notify_state()
             if not info:
                 continue
 

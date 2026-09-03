@@ -54,7 +54,6 @@ async def sync_followed_targets(
     for index, target in enumerate(targets):
         try:
             followed = await ensure_user_followed(target.uid, credential)
-            reset_login_invalid_notify_state()
             if followed:
                 logger.info(
                     f"{trigger_label}关注同步已关注 {target.name}({target.uid}): "

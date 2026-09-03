@@ -17,7 +17,6 @@ from ...infra.auth import (
     get_credential,
     is_login_invalid_error,
     notify_login_invalid_once,
-    reset_login_invalid_notify_state,
 )
 from ...infra.bili_client import (
     ensure_user_followed,
@@ -47,14 +46,12 @@ async def _fetch_target_state(uid: int) -> TargetState:
     subscribed_ts = int(time.time())
     credential = get_credential()
     info = await get_user_info(uid, credential)
-    reset_login_invalid_notify_state()
     profile = extract_profile_from_user_info(info)
     live_room_id = extract_live_room_id_from_user_info(info)
 
     last_dynamic_ts = subscribed_ts
     try:
         dynamics = await get_user_dynamics_new(uid, credential, offset="")
-        reset_login_invalid_notify_state()
         items = dynamics.get("items", []) if dynamics else []
         if items:
             fetched_dynamic_ts = coerce_int(
@@ -138,7 +135,6 @@ async def handle_sub(
             if credential is None:
                 raise RuntimeError("关注流订阅缺少有效的 B 站登录凭据")
             await ensure_user_followed(uid.result, credential)
-            reset_login_invalid_notify_state()
         added = data_manager.add_destination_subscription(
             context.ref,
             target,

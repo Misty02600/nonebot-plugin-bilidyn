@@ -309,6 +309,53 @@ async def test_notify_login_invalid_once_uses_last_login_ref(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_public_live_success_does_not_reset_login_invalid_notice(monkeypatch):
+    """测试公开直播接口成功不会被误判为登录恢复。"""
+    from nonebot_plugin_uniref import UserRef
+
+    from nonebot_plugin_bilidyn.bot import polling
+    from nonebot_plugin_bilidyn.core.data_models import TargetState
+    from nonebot_plugin_bilidyn.infra import auth
+
+    notice_ref = UserRef("QQClient", "30001")
+    target = object()
+    sent: list[str] = []
+
+    async def fake_send(message, *, target: object) -> None:
+        sent.append(str(message))
+
+    async def fake_get_live_room_info(room_id: int, credential: object):
+        assert room_id == 100
+        assert credential == "expired-credential"
+        return {"room_info": {"live_status": 0}}
+
+    async def fake_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(auth.data_manager, "get_login_notice_ref", lambda: notice_ref)
+    monkeypatch.setattr(auth, "ref_to_target", lambda ref: target)
+    monkeypatch.setattr(auth.UniMessage, "send", fake_send)
+    monkeypatch.setattr(polling, "get_credential", lambda: "expired-credential")
+    monkeypatch.setattr(
+        polling.data_manager,
+        "get_all_targets",
+        lambda: [TargetState(uid=1, name="测试UP", live_room_id=100)],
+    )
+    monkeypatch.setattr(polling, "get_live_room_info", fake_get_live_room_info)
+    monkeypatch.setattr(polling.asyncio, "sleep", fake_sleep)
+
+    auth.reset_login_invalid_notify_state()
+    try:
+        assert await auth.notify_login_invalid_once("登录失效") is True
+        await polling.check_lives()
+        assert await auth.notify_login_invalid_once("登录失效") is False
+    finally:
+        auth.reset_login_invalid_notify_state()
+
+    assert sent == ["登录失效"]
+
+
+@pytest.mark.asyncio
 async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeypatch):
     """测试启动校验发现凭据失效且不可刷新时会触发提醒。"""
     from nonebot_plugin_bilidyn.core.data_models import CredentialData

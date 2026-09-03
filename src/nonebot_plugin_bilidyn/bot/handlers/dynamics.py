@@ -10,7 +10,6 @@ from ...infra.auth import (
     get_credential,
     is_login_invalid_error,
     notify_login_invalid_once,
-    reset_login_invalid_notify_state,
 )
 from ...infra.bili_client import get_user_dynamics_new
 from ...infra.data_manager import data_manager
@@ -28,7 +27,6 @@ async def _fetch_latest_dynamic_messages(uid: int, count: int = 1) -> list[UniMe
     normalized_count = max(1, min(count, _MAX_QUERY_DYNAMIC_COUNT))
     credential = get_credential()
     result = await get_user_dynamics_new(uid, credential, offset="")
-    reset_login_invalid_notify_state()
     if not result:
         return []
 

@@ -6,7 +6,7 @@ from bilibili_api import Credential
 from nonebot import logger
 
 from ..core.profile import extract_live_room_id_from_user_info
-from ..infra.auth import is_login_invalid_error, reset_login_invalid_notify_state
+from ..infra.auth import is_login_invalid_error
 from ..infra.bili_client import get_user_info
 from ..infra.data_manager import data_manager
 
@@ -22,7 +22,6 @@ async def refresh_missing_live_room_ids(
     for target in targets:
         try:
             info = await get_user_info(target.uid, credential)
-            reset_login_invalid_notify_state()
             live_room_id = extract_live_room_id_from_user_info(info)
             if live_room_id is None:
                 logger.debug(f"{target.name}({target.uid}) 没有可用的直播间")
