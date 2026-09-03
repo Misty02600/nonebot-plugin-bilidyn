@@ -1,6 +1,6 @@
 [project]
 name = "nonebot-plugin-bilidyn"
-version = "0.2.1"
+version = "0.3.0"
 description = "NoneBot2 B站动态订阅推送插件"
 readme = "README.md"
 license = "MIT"
