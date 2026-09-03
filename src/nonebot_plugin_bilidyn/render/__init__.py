@@ -14,7 +14,7 @@ import nonebot_plugin_localstore as store
 from nonebot import require
 
 from ..core.data_models import TargetState
-from ..dependencies import get_render_policy
+from ..dependencies import get_render_config, get_render_font_uri
 from .downloader import download_image, download_images
 from .models import (
     CardAuthor,
@@ -93,7 +93,7 @@ async def render_dynamic_card(item: dict, target: TargetState | None = None) -> 
     return await template_to_pic(
         template_path=str(_TEMPLATE_DIR),
         template_name="dynamic_card.html.jinja",
-        templates={"card": card},
+        templates={"card": card, "font_uri": get_render_font_uri()},
         pages={"viewport": {"width": 800, "height": 100}},
     )
 
@@ -110,7 +110,7 @@ async def render_live_card(
     return await template_to_pic(
         template_path=str(_TEMPLATE_DIR),
         template_name="live_card.html.jinja",
-        templates={"card": card},
+        templates={"card": card, "font_uri": get_render_font_uri()},
         pages={"viewport": {"width": 800, "height": 100}},
     )
 
@@ -954,7 +954,7 @@ def _normalize_color(value: Any) -> str:
 
 
 def _resolve_theme_spec() -> str:
-    return get_render_policy().theme_color
+    return get_render_config().theme_color
 
 
 def _build_background_gradient(theme_spec: str) -> str:

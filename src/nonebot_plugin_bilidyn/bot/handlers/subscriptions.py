@@ -13,19 +13,16 @@ from ...core.profile import (
     extract_profile_from_user_info,
     format_profile_summary,
 )
-from ...infra.auth import (
-    get_credential,
-    is_login_invalid_error,
-    notify_login_invalid_once,
+from ...dependencies import (
+    AuthServiceDep,
+    BiliClientDep,
+    CheckConfigDep,
+    DataManagerDep,
 )
-from ...infra.bili_client import (
-    ensure_user_followed,
-    get_user_dynamics_new,
-    get_user_info,
-)
-from ...infra.data_manager import data_manager
+from ...infra.auth import AuthService, is_login_invalid_error
+from ...infra.bili_client import BiliClient
+from ...infra.data_manager import DataManager
 from ..matcher import (
-    DynamicRoutePolicyDep,
     bili_cmd,
     bili_list_cmd,
     bili_sub_cmd,
@@ -41,17 +38,21 @@ from ..target_resolution import resolve_uid_input_or_finish
 _LOGIN_INVALID_FINISH_MESSAGE = "登录已失效，请执行 bili login 重新登录"
 
 
-async def _fetch_target_state(uid: int) -> TargetState:
+async def _fetch_target_state(
+    uid: int,
+    auth_service: AuthService,
+    bili_client: BiliClient,
+) -> TargetState:
     """拉取并初始化订阅目标状态。"""
     subscribed_ts = int(time.time())
-    credential = get_credential()
-    info = await get_user_info(uid, credential)
+    credential = auth_service.get_credential()
+    info = await bili_client.get_user_info(uid, credential)
     profile = extract_profile_from_user_info(info)
     live_room_id = extract_live_room_id_from_user_info(info)
 
     last_dynamic_ts = subscribed_ts
     try:
-        dynamics = await get_user_dynamics_new(uid, credential, offset="")
+        dynamics = await bili_client.get_user_dynamics_new(uid, credential, offset="")
         items = dynamics.get("items", []) if dynamics else []
         if items:
             fetched_dynamic_ts = coerce_int(
@@ -86,7 +87,10 @@ async def _require_subscription_context(
         raise RuntimeError("unreachable") from exc
 
 
-def _format_subscriptions(context: SubscriptionContext) -> str:
+def _format_subscriptions(
+    context: SubscriptionContext,
+    data_manager: DataManager,
+) -> str:
     subscriptions = data_manager.list_destination_subscriptions(context.ref)
     if not subscriptions:
         return f"{context.label}没有任何订阅"
@@ -105,17 +109,21 @@ def _format_subscriptions(context: SubscriptionContext) -> str:
 async def handle_list(
     bot: Bot,
     event: Event,
+    data_manager: DataManagerDep,
     session: Session = UniSession(),
 ) -> None:
     context = await _require_subscription_context(bot, event, session)
-    await bili_list_cmd.finish(_format_subscriptions(context))
+    await bili_list_cmd.finish(_format_subscriptions(context, data_manager))
 
 
 @bili_sub_cmd.handle()
 async def handle_sub(
     bot: Bot,
     event: Event,
-    route_policy: DynamicRoutePolicyDep,
+    check_config: CheckConfigDep,
+    data_manager: DataManagerDep,
+    bili_client: BiliClientDep,
+    auth_service: AuthServiceDep,
     uid: Query[int] = Query("sub.uid", 0),
     session: Session = UniSession(),
 ) -> None:
@@ -125,23 +133,27 @@ async def handle_sub(
         is_first_global_subscription = not data_manager.has_target_subscribers(
             uid.result
         )
-        target = await _fetch_target_state(uid.result)
+        target = await _fetch_target_state(
+            uid.result,
+            auth_service,
+            bili_client,
+        )
         if (
-            route_policy.dynamic_mode == "follow_feed"
+            check_config.dynamic_mode == "follow_feed"
             and is_first_global_subscription
             and not data_manager.has_target_subscribers(uid.result)
         ):
-            credential = get_credential()
+            credential = auth_service.get_credential()
             if credential is None:
                 raise RuntimeError("关注流订阅缺少有效的 B 站登录凭据")
-            await ensure_user_followed(uid.result, credential)
+            await bili_client.ensure_user_followed(uid.result, credential)
         added = data_manager.add_destination_subscription(
             context.ref,
             target,
         )
     except Exception as exc:
         if is_login_invalid_error(exc):
-            await notify_login_invalid_once()
+            await auth_service.notify_login_invalid_once()
             logger.warning("订阅时发现 B 站登录已失效")
             await bili_sub_cmd.finish(_LOGIN_INVALID_FINISH_MESSAGE)
         logger.exception("订阅失败")
@@ -156,11 +168,16 @@ async def handle_sub(
 async def handle_unsub(
     bot: Bot,
     event: Event,
+    data_manager: DataManagerDep,
     uid: Query[str] = Query("unsub.uid", ""),
     session: Session = UniSession(),
 ) -> None:
     context = await _require_subscription_context(bot, event, session)
-    resolved_uid = await resolve_uid_input_or_finish(uid.result, ref=context.ref)
+    resolved_uid = await resolve_uid_input_or_finish(
+        uid.result,
+        data_manager,
+        ref=context.ref,
+    )
     removed = data_manager.remove_destination_subscription(context.ref, resolved_uid)
 
     if removed:

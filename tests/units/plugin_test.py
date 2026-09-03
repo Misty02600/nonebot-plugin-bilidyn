@@ -107,12 +107,8 @@ def test_resolve_target_matches_current_ref_only(monkeypatch, tmp_path):
         TargetState(uid=2, name="隔壁主播"),
     )
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.target_resolution.data_manager", manager
-    )
-
-    matched = resolve_subscription_target("测试UP", ref=first_ref)
-    missing = resolve_subscription_target("隔壁主播", ref=first_ref)
+    matched = resolve_subscription_target("测试UP", manager, ref=first_ref)
+    missing = resolve_subscription_target("隔壁主播", manager, ref=first_ref)
 
     assert matched.uid == 1
     assert missing.uid is None
@@ -143,15 +139,11 @@ def test_resolve_group_target_returns_candidates_for_ambiguous_names(
         TargetState(uid=2, name="测试UP备份"),
     )
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.target_resolution.data_manager", manager
-    )
-
-    result = resolve_subscription_target("测试UP", ref=ref)
+    result = resolve_subscription_target("测试UP", manager, ref=ref)
 
     assert result.uid == 1
 
-    ambiguous = resolve_subscription_target("测试", ref=ref)
+    ambiguous = resolve_subscription_target("测试", manager, ref=ref)
 
     assert ambiguous.uid is None
     assert len(ambiguous.candidates) >= 2
@@ -223,17 +215,17 @@ def test_resolve_subscription_context_rejects_unroutable_scene(monkeypatch):
         resolve_subscription_context(bot, session, SimpleNamespace())
 
 
-def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
+def test_load_credential_data_returns_none_without_stored_login():
     """测试未持久化登录时不会再从插件配置回退。"""
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
-    from nonebot_plugin_bilidyn.infra.auth import load_credential_data
+    from nonebot_plugin_bilidyn.infra.auth import AuthService
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.data_manager.get_credential_data",
-        lambda: CredentialData(),
+    service = AuthService(
+        SimpleNamespace(get_credential_data=lambda: CredentialData()),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
     )
 
-    credential, source = load_credential_data()
+    credential, source = service.load_credential_data()
 
     assert credential is None
     assert source == "none"
@@ -242,14 +234,15 @@ def test_load_credential_data_returns_none_without_stored_login(monkeypatch):
 @pytest.mark.asyncio
 async def test_ensure_credential_valid_warns_without_stored_login(monkeypatch):
     """测试未登录是可恢复状态，不会记录 error。"""
-    from nonebot_plugin_bilidyn.infra.auth import ensure_credential_valid
+    from nonebot_plugin_bilidyn.core.data_models import CredentialData
+    from nonebot_plugin_bilidyn.infra.auth import AuthService
 
     warnings: list[str] = []
     errors: list[str] = []
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.load_credential_data",
-        lambda: (None, "none"),
+    service = AuthService(
+        SimpleNamespace(get_credential_data=lambda: CredentialData()),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.infra.auth.logger.warning",
@@ -260,7 +253,7 @@ async def test_ensure_credential_valid_warns_without_stored_login(monkeypatch):
         lambda message: errors.append(message),
     )
 
-    result = await ensure_credential_valid()
+    result = await service.ensure_credential_valid()
 
     assert result is None
     assert errors == []
@@ -273,10 +266,7 @@ async def test_notify_login_invalid_once_uses_last_login_ref(monkeypatch):
     from nonebot_plugin_uniref import UserRef
 
     from nonebot_plugin_bilidyn.infra import auth
-    from nonebot_plugin_bilidyn.infra.auth import (
-        notify_login_invalid_once,
-        reset_login_invalid_notify_state,
-    )
+    from nonebot_plugin_bilidyn.infra.auth import AuthService
 
     notice_ref = UserRef("QQClient", "30001")
     target = object()
@@ -285,22 +275,21 @@ async def test_notify_login_invalid_once_uses_last_login_ref(monkeypatch):
     async def fake_send(message, *, target):
         calls.append((str(message), target))
 
-    monkeypatch.setattr(
-        auth.data_manager,
-        "get_login_notice_ref",
-        lambda: notice_ref,
+    service = AuthService(
+        SimpleNamespace(get_login_notice_ref=lambda: notice_ref),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
     )
     monkeypatch.setattr(
         auth, "ref_to_target", lambda ref: target if ref == notice_ref else None
     )
     monkeypatch.setattr(auth.UniMessage, "send", fake_send)
 
-    reset_login_invalid_notify_state()
+    service.reset_login_invalid_notify_state()
     try:
-        first = await notify_login_invalid_once("登录失效")
-        second = await notify_login_invalid_once("登录失效")
+        first = await service.notify_login_invalid_once("登录失效")
+        second = await service.notify_login_invalid_once("登录失效")
     finally:
-        reset_login_invalid_notify_state()
+        service.reset_login_invalid_notify_state()
 
     assert first is True
     assert second is False
@@ -315,6 +304,7 @@ async def test_public_live_success_does_not_reset_login_invalid_notice(monkeypat
     from nonebot_plugin_bilidyn.bot import polling
     from nonebot_plugin_bilidyn.core.data_models import TargetState
     from nonebot_plugin_bilidyn.infra import auth
+    from nonebot_plugin_bilidyn.infra.auth import AuthService
 
     notice_ref = UserRef("QQClient", "30001")
     target = object()
@@ -331,25 +321,30 @@ async def test_public_live_success_does_not_reset_login_invalid_notice(monkeypat
     async def fake_sleep(_seconds: float) -> None:
         return None
 
-    monkeypatch.setattr(auth.data_manager, "get_login_notice_ref", lambda: notice_ref)
+    data_manager = SimpleNamespace(
+        get_login_notice_ref=lambda: notice_ref,
+        get_all_targets=lambda: [TargetState(uid=1, name="测试UP", live_room_id=100)],
+    )
+    bili_client = SimpleNamespace(get_live_room_info=fake_get_live_room_info)
+    auth_service = AuthService(
+        data_manager,  # type: ignore[arg-type]
+        bili_client,  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(auth_service, "get_credential", lambda: "expired-credential")
     monkeypatch.setattr(auth, "ref_to_target", lambda ref: target)
     monkeypatch.setattr(auth.UniMessage, "send", fake_send)
-    monkeypatch.setattr(polling, "get_credential", lambda: "expired-credential")
-    monkeypatch.setattr(
-        polling.data_manager,
-        "get_all_targets",
-        lambda: [TargetState(uid=1, name="测试UP", live_room_id=100)],
-    )
-    monkeypatch.setattr(polling, "get_live_room_info", fake_get_live_room_info)
+    monkeypatch.setattr(polling, "get_data_manager", lambda: data_manager)
+    monkeypatch.setattr(polling, "get_bili_client", lambda: bili_client)
+    monkeypatch.setattr(polling, "get_auth_service", lambda: auth_service)
     monkeypatch.setattr(polling.asyncio, "sleep", fake_sleep)
 
-    auth.reset_login_invalid_notify_state()
+    auth_service.reset_login_invalid_notify_state()
     try:
-        assert await auth.notify_login_invalid_once("登录失效") is True
+        assert await auth_service.notify_login_invalid_once("登录失效") is True
         await polling.check_lives()
-        assert await auth.notify_login_invalid_once("登录失效") is False
+        assert await auth_service.notify_login_invalid_once("登录失效") is False
     finally:
-        auth.reset_login_invalid_notify_state()
+        auth_service.reset_login_invalid_notify_state()
 
     assert sent == ["登录失效"]
 
@@ -358,35 +353,33 @@ async def test_public_live_success_does_not_reset_login_invalid_notice(monkeypat
 async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeypatch):
     """测试启动校验发现凭据失效且不可刷新时会触发提醒。"""
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
-    from nonebot_plugin_bilidyn.infra.auth import ensure_credential_valid
+    from nonebot_plugin_bilidyn.infra.auth import AuthService
 
     notifications: list[str] = []
     warnings: list[str] = []
     errors: list[str] = []
 
-    class FakeCredential:
-        async def check_valid(self) -> bool:
-            return False
+    credential = object()
 
-        async def check_refresh(self) -> bool:
-            return False
+    async def fake_check_valid(_credential) -> bool:
+        return False
+
+    async def fake_check_refresh(_credential) -> bool:
+        return False
 
     async def fake_notify(message: str = "") -> bool:
         notifications.append(message)
         return True
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.load_credential_data",
-        lambda: (CredentialData(sessdata="sess"), "stored"),
+    service = AuthService(
+        SimpleNamespace(get_credential_data=lambda: CredentialData(sessdata="sess")),  # type: ignore[arg-type]
+        SimpleNamespace(
+            build_credential=lambda _data: credential,
+            check_credential_valid=fake_check_valid,
+            check_credential_refresh=fake_check_refresh,
+        ),  # type: ignore[arg-type]
     )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.build_credential",
-        lambda _data: FakeCredential(),
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.notify_login_invalid_once",
-        fake_notify,
-    )
+    monkeypatch.setattr(service, "notify_login_invalid_once", fake_notify)
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.infra.auth.logger.warning",
         lambda message: warnings.append(message),
@@ -396,7 +389,7 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
         lambda message: errors.append(message),
     )
 
-    result = await ensure_credential_valid()
+    result = await service.ensure_credential_valid()
 
     assert result is None
     assert len(notifications) == 1
@@ -415,10 +408,6 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
         return login_v2.QrCodeLoginEvents.SCAN, None
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.login.poll_qr_login",
-        fake_poll_qr_login,
-    )
-    monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.handlers.login._LOGIN_POLL_INTERVAL_SECONDS",
         0.0,
     )
@@ -427,7 +416,9 @@ async def test_wait_for_qr_login_result_times_out(monkeypatch):
         0.01,
     )
 
-    message, credential = await _wait_for_qr_login_result()
+    message, credential = await _wait_for_qr_login_result(
+        SimpleNamespace(poll=fake_poll_qr_login)  # type: ignore[arg-type]
+    )
 
     assert message == "登录失败 二维码已过期"
     assert credential is None
@@ -438,6 +429,7 @@ async def test_qr_login_is_global_single_flight(monkeypatch):
     """测试二维码登录完成凭据启用前不会被另一流程覆盖。"""
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
     from nonebot_plugin_bilidyn.infra import qr_login
+    from nonebot_plugin_bilidyn.infra.qr_login import QrLoginService
 
     credential = CredentialData(sessdata="new-session")
 
@@ -454,24 +446,27 @@ async def test_qr_login_is_global_single_flight(monkeypatch):
         def get_credential_data(self) -> CredentialData:
             return credential
 
-    monkeypatch.setattr(qr_login, "QrCodeLoginClient", FakeQrLoginClient)
-    qr_login.close_qr_login()
+    service = QrLoginService(
+        SimpleNamespace(
+            create_qr_login_client=FakeQrLoginClient,
+        )  # type: ignore[arg-type]
+    )
     try:
-        assert await qr_login.start_qr_login() == b"qr-image"
+        assert await service.start() == b"qr-image"
         with pytest.raises(qr_login.QrLoginInProgressError):
-            await qr_login.start_qr_login()
+            await service.start()
 
-        state, result = await qr_login.poll_qr_login()
+        state, result = await service.poll()
         assert state is qr_login.QrCodeLoginEvents.DONE
         assert result is credential
 
         with pytest.raises(qr_login.QrLoginInProgressError):
-            await qr_login.start_qr_login()
+            await service.start()
     finally:
-        qr_login.close_qr_login()
+        service.close()
 
-    assert await qr_login.start_qr_login() == b"qr-image"
-    qr_login.close_qr_login()
+    assert await service.start() == b"qr-image"
+    service.close()
 
 
 @pytest.mark.asyncio
@@ -614,8 +609,8 @@ async def test_private_subscription_uses_user_ref(monkeypatch):
     from nonebot_plugin_bilidyn.bot import matcher
     from nonebot_plugin_bilidyn.bot.handlers import subscriptions
     from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
+    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
     user_ref = UserRef(namespace="QQClient", id="10001")
     context = SubscriptionContext(user_ref, "当前私聊")
@@ -637,13 +632,15 @@ async def test_private_subscription_uses_user_ref(monkeypatch):
             saved.append((ref, saved_target.uid))
             return True
 
-    async def fake_fetch(_uid: int) -> TargetState:
+    async def fake_fetch(_uid: int, *_services) -> TargetState:
         return target
 
     async def fake_finish(message=""):
         raise FinishSignal(message)
 
-    monkeypatch.setattr(subscriptions, "data_manager", FakeDataManager())
+    data_manager = FakeDataManager()
+    bili_client = SimpleNamespace()
+    auth_service = SimpleNamespace()
     monkeypatch.setattr(
         subscriptions,
         "resolve_subscription_context",
@@ -656,7 +653,10 @@ async def test_private_subscription_uses_user_ref(monkeypatch):
         await subscriptions.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
-            DynamicRoutePolicy(dynamic_mode="per_up"),
+            CheckConfig(dynamic_mode="per_up"),
+            data_manager,
+            bili_client,
+            auth_service,
             uid=SimpleNamespace(result=12345),
             session=SimpleNamespace(),
         )
@@ -672,8 +672,8 @@ async def test_channel_subscription_uses_scene_ref(monkeypatch):
     from nonebot_plugin_bilidyn.bot import matcher
     from nonebot_plugin_bilidyn.bot.handlers import subscriptions
     from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
+    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
     ref = SceneRef("Discord", SceneKind.CHANNEL_TEXT, "channel-1")
     context = SubscriptionContext(ref, "当前频道")
@@ -693,10 +693,12 @@ async def test_channel_subscription_uses_scene_ref(monkeypatch):
     async def fake_finish(message=""):
         raise FinishSignal(message)
 
-    async def fake_fetch(uid: int):
+    async def fake_fetch(uid: int, *_services):
         return TargetState(uid=uid, name="test_up")
 
-    monkeypatch.setattr(subscriptions, "data_manager", FakeDataManager())
+    data_manager = FakeDataManager()
+    bili_client = SimpleNamespace()
+    auth_service = SimpleNamespace()
     monkeypatch.setattr(
         subscriptions,
         "resolve_subscription_context",
@@ -709,7 +711,10 @@ async def test_channel_subscription_uses_scene_ref(monkeypatch):
         await subscriptions.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
-            DynamicRoutePolicy(dynamic_mode="per_up"),
+            CheckConfig(dynamic_mode="per_up"),
+            data_manager,
+            bili_client,
+            auth_service,
             uid=SimpleNamespace(result=12345),
             session=SimpleNamespace(),
         )
@@ -972,33 +977,34 @@ async def test_check_dynamics_sends_directly_by_config(monkeypatch):
     async def fake_sleep(*_args, **_kwargs):
         return None
 
+    data_manager = SimpleNamespace(
+        get_all_targets=lambda: [target],
+        update_target=lambda *_args, **_kwargs: None,
+        apply_target_profile=lambda *_args, **_kwargs: None,
+        get_destination_refs_by_target=lambda uid: (
+            ["destination-1", "destination-2"] if uid == 1 else []
+        ),
+    )
+    bili_client = SimpleNamespace(
+        get_user_dynamics_new=fake_get_user_dynamics_new,
+    )
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
+
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_credential",
-        lambda: "credential",
+        "nonebot_plugin_bilidyn.bot.polling.get_data_manager",
+        lambda: data_manager,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.get_bili_client",
+        lambda: bili_client,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.get_auth_service",
+        lambda: auth_service,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.time.time",
         lambda: 2,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_all_targets",
-        lambda: [target],
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.update_target",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.apply_target_profile",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_destination_refs_by_target",
-        lambda uid: ["destination-1", "destination-2"] if uid == 1 else [],
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.build_dynamic_push_message",
@@ -1067,33 +1073,34 @@ async def test_check_dynamics_filters_live_dynamics_and_advances_baseline(
     async def fake_sleep(*_args, **_kwargs):
         return None
 
+    data_manager = SimpleNamespace(
+        get_all_targets=lambda: [target],
+        update_target=fake_update_target,
+        apply_target_profile=lambda *_args, **_kwargs: None,
+        get_destination_refs_by_target=lambda _uid: pytest.fail(
+            "没有可推送动态时不应查询订阅归属"
+        ),
+    )
+    bili_client = SimpleNamespace(
+        get_user_dynamics_new=fake_get_user_dynamics_new,
+    )
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
+
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_credential",
-        lambda: "credential",
+        "nonebot_plugin_bilidyn.bot.polling.get_data_manager",
+        lambda: data_manager,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.get_bili_client",
+        lambda: bili_client,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.bot.polling.get_auth_service",
+        lambda: auth_service,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.time.time",
         lambda: 2,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_all_targets",
-        lambda: [target],
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.update_target",
-        fake_update_target,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.apply_target_profile",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_destination_refs_by_target",
-        lambda _uid: pytest.fail("没有可推送动态时不应查询订阅归属"),
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.build_dynamic_push_message",
@@ -1117,7 +1124,7 @@ async def test_check_dynamics_filters_live_dynamics_and_advances_baseline(
 async def test_refresh_missing_live_room_ids_backfills_missing_ids(monkeypatch):
     """测试启动时仅为缺少直播间 ID 的历史订阅补全数据。"""
     from nonebot_plugin_bilidyn.application.live_room_sync import (
-        refresh_missing_live_room_ids,
+        LiveRoomSyncService,
     )
     from nonebot_plugin_bilidyn.core.data_models import TargetState
 
@@ -1137,24 +1144,19 @@ async def test_refresh_missing_live_room_ids_backfills_missing_ids(monkeypatch):
     def fake_update_target(uid: int, **kwargs):
         update_calls.append((uid, kwargs["live_room_id"]))
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.application.live_room_sync.data_manager.get_all_targets",
-        lambda: [missing, complete],
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.application.live_room_sync.data_manager.update_target",
-        fake_update_target,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.application.live_room_sync.get_user_info",
-        fake_get_user_info,
+    service = LiveRoomSyncService(
+        SimpleNamespace(
+            get_all_targets=lambda: [missing, complete],
+            update_target=fake_update_target,
+        ),  # type: ignore[arg-type]
+        SimpleNamespace(get_user_info=fake_get_user_info),  # type: ignore[arg-type]
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.application.live_room_sync.asyncio.sleep",
         fake_sleep,
     )
 
-    await refresh_missing_live_room_ids("credential")
+    await service.refresh_missing_live_room_ids("credential")  # type: ignore[arg-type]
 
     assert requested_uids == [1]
     assert update_calls == [(1, 3659965)]
@@ -1218,13 +1220,28 @@ async def test_startup_advances_dynamic_watermarks_before_network(
         assert trigger == "startup"
         events.append(("follow", None))
 
-    monkeypatch.setattr(lifecycle, "data_manager", manager)
-    monkeypatch.setattr(lifecycle.time, "time", lambda: 123)
-    monkeypatch.setattr(
-        lifecycle, "ensure_credential_valid", fake_ensure_credential_valid
+    auth_service = SimpleNamespace(
+        ensure_credential_valid=fake_ensure_credential_valid,
     )
-    monkeypatch.setattr(lifecycle, "refresh_missing_live_room_ids", fake_refresh_live)
-    monkeypatch.setattr(lifecycle, "sync_followed_targets", fake_sync_follows)
+    live_room_sync_service = SimpleNamespace(
+        refresh_missing_live_room_ids=fake_refresh_live,
+    )
+    follow_sync_service = SimpleNamespace(
+        sync_followed_targets=fake_sync_follows,
+    )
+    monkeypatch.setattr(lifecycle, "get_data_manager", lambda: manager)
+    monkeypatch.setattr(lifecycle, "get_auth_service", lambda: auth_service)
+    monkeypatch.setattr(
+        lifecycle,
+        "get_live_room_sync_service",
+        lambda: live_room_sync_service,
+    )
+    monkeypatch.setattr(
+        lifecycle,
+        "get_follow_sync_service",
+        lambda: follow_sync_service,
+    )
+    monkeypatch.setattr(lifecycle.time, "time", lambda: 123)
     monkeypatch.setattr(
         lifecycle, "setup_scheduler", lambda: events.append(("setup", None))
     )
@@ -1307,12 +1324,15 @@ async def test_startup_advances_dynamic_watermarks_before_network(
 
     monkeypatch.setattr(
         polling,
-        "get_scheduler_policy",
+        "get_check_config",
         lambda: SimpleNamespace(dynamic_mode="per_up"),
     )
     monkeypatch.setattr(polling.time, "time", lambda: 124)
-    monkeypatch.setattr(polling, "get_credential", lambda: "credential")
-    monkeypatch.setattr(polling, "data_manager", manager)
+    poll_auth_service = SimpleNamespace(get_credential=lambda: "credential")
+    poll_bili_client = SimpleNamespace(get_user_dynamics_new=fake_fetch)
+    monkeypatch.setattr(polling, "get_data_manager", lambda: manager)
+    monkeypatch.setattr(polling, "get_auth_service", lambda: poll_auth_service)
+    monkeypatch.setattr(polling, "get_bili_client", lambda: poll_bili_client)
     monkeypatch.setattr(manager, "get_all_targets", lambda: [target])
     monkeypatch.setattr(manager, "apply_target_profile", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
@@ -1320,7 +1340,6 @@ async def test_startup_advances_dynamic_watermarks_before_network(
         "get_destination_refs_by_target",
         lambda _uid: ["destination"],
     )
-    monkeypatch.setattr(polling, "get_user_dynamics_new", fake_fetch)
     monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
     monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "exception", exception_logs.append)
@@ -1396,21 +1415,26 @@ async def test_check_dynamics_skips_history_when_last_dynamic_ts_missing(monkeyp
     def fake_update_target(uid: int, **kwargs):
         update_calls.append((uid, kwargs["last_dynamic_ts"]))
 
+    data_manager = SimpleNamespace(
+        get_all_targets=lambda: [target],
+        update_target=fake_update_target,
+    )
+    bili_client = SimpleNamespace(
+        get_user_dynamics_new=fake_get_user_dynamics_new,
+    )
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
+
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_credential",
-        lambda: "credential",
+        "nonebot_plugin_bilidyn.bot.polling.get_data_manager",
+        lambda: data_manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_all_targets",
-        lambda: [target],
+        "nonebot_plugin_bilidyn.bot.polling.get_bili_client",
+        lambda: bili_client,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.update_target",
-        fake_update_target,
+        "nonebot_plugin_bilidyn.bot.polling.get_auth_service",
+        lambda: auth_service,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling._send_to_destinations",
@@ -1451,21 +1475,26 @@ async def test_check_dynamics_notifies_on_login_invalid(monkeypatch):
     async def fake_sleep(*_args, **_kwargs):
         return None
 
+    data_manager = SimpleNamespace(get_all_targets=lambda: [target])
+    bili_client = SimpleNamespace(
+        get_user_dynamics_new=fake_get_user_dynamics_new,
+    )
+    auth_service = SimpleNamespace(
+        get_credential=lambda: "credential",
+        notify_login_invalid_once=fake_notify,
+    )
+
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_credential",
-        lambda: "credential",
+        "nonebot_plugin_bilidyn.bot.polling.get_data_manager",
+        lambda: data_manager,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.data_manager.get_all_targets",
-        lambda: [target],
+        "nonebot_plugin_bilidyn.bot.polling.get_bili_client",
+        lambda: bili_client,
     )
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.polling.notify_login_invalid_once",
-        fake_notify,
+        "nonebot_plugin_bilidyn.bot.polling.get_auth_service",
+        lambda: auth_service,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.polling.asyncio.sleep",
@@ -1567,18 +1596,9 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
             ]
         }
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.dynamics.get_credential",
-        lambda: "credential",
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.dynamics.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.dynamics.data_manager.get_target",
-        lambda uid: None,
-    )
+    data_manager = SimpleNamespace(get_target=lambda uid: None)
+    bili_client = SimpleNamespace(get_user_dynamics_new=fake_get_user_dynamics_new)
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
 
     async def fake_render(*_args, **_kwargs):
         raise RuntimeError("render unavailable in test")
@@ -1587,7 +1607,13 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
         "nonebot_plugin_bilidyn.render.messages.render_dynamic_card", fake_render
     )
 
-    messages = await _fetch_latest_dynamic_messages(10001, 3)
+    messages = await _fetch_latest_dynamic_messages(
+        10001,
+        data_manager,  # type: ignore[arg-type]
+        bili_client,  # type: ignore[arg-type]
+        auth_service,  # type: ignore[arg-type]
+        3,
+    )
 
     assert len(messages) == 2
     text0 = str(messages[0])
@@ -1628,18 +1654,11 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
             ]
         }
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.dynamics.get_credential",
-        lambda: "credential",
+    data_manager = SimpleNamespace(
+        get_target=lambda uid: TargetState(uid=uid, name="测试UP")
     )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.dynamics.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.dynamics.data_manager.get_target",
-        lambda uid: TargetState(uid=uid, name="测试UP"),
-    )
+    bili_client = SimpleNamespace(get_user_dynamics_new=fake_get_user_dynamics_new)
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
 
     async def fake_render(*_args, **_kwargs):
         return b"fake-image"
@@ -1648,7 +1667,13 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
         "nonebot_plugin_bilidyn.render.messages.render_dynamic_card", fake_render
     )
 
-    messages = await _fetch_latest_dynamic_messages(10001, 1)
+    messages = await _fetch_latest_dynamic_messages(
+        10001,
+        data_manager,  # type: ignore[arg-type]
+        bili_client,  # type: ignore[arg-type]
+        auth_service,  # type: ignore[arg-type]
+        1,
+    )
 
     assert len(messages) == 1
     plain_text = messages[0].extract_plain_text()
@@ -1691,10 +1716,6 @@ async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.handlers.subscriptions.time.time", lambda: 123
     )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.subscriptions.get_credential",
-        lambda: "credential",
-    )
 
     async def fake_get_user_info(uid: int, credential):
         assert uid == 12345
@@ -1715,16 +1736,17 @@ async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
         assert offset == ""
         return {"items": []}
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.subscriptions.get_user_info",
-        fake_get_user_info,
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.subscriptions.get_user_dynamics_new",
-        fake_get_user_dynamics_new,
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
+    bili_client = SimpleNamespace(
+        get_user_info=fake_get_user_info,
+        get_user_dynamics_new=fake_get_user_dynamics_new,
     )
 
-    target = await _fetch_target_state(12345)
+    target = await _fetch_target_state(
+        12345,
+        auth_service,  # type: ignore[arg-type]
+        bili_client,  # type: ignore[arg-type]
+    )
 
     assert target.name == "测试UP"
     assert target.live_room_id == 3659965
@@ -1738,21 +1760,15 @@ async def test_fetch_target_state_reraises_login_invalid(monkeypatch):
 
     from nonebot_plugin_bilidyn.bot.handlers.subscriptions import _fetch_target_state
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.subscriptions.get_credential",
-        lambda: "credential",
-    )
-
     async def fake_get_user_info(uid: int, credential):
         raise ResponseCodeException(-101, "expired", {})
 
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.subscriptions.get_user_info",
-        fake_get_user_info,
-    )
-
     with pytest.raises(ResponseCodeException):
-        await _fetch_target_state(12345)
+        await _fetch_target_state(
+            12345,
+            SimpleNamespace(get_credential=lambda: "credential"),  # type: ignore[arg-type]
+            SimpleNamespace(get_user_info=fake_get_user_info),  # type: ignore[arg-type]
+        )
 
 
 def test_format_live_close_message_matches_simple_msg():
@@ -1791,14 +1807,12 @@ async def test_wait_for_qr_login_result_success(monkeypatch):
         sleep_calls.append(seconds)
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.login.poll_qr_login",
-        fake_poll_qr_login,
-    )
-    monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.handlers.login.asyncio.sleep", fake_sleep
     )
 
-    message, result = await _wait_for_qr_login_result()
+    message, result = await _wait_for_qr_login_result(
+        SimpleNamespace(poll=fake_poll_qr_login)  # type: ignore[arg-type]
+    )
 
     assert message == "登录成功!"
     assert result == credential
@@ -1827,14 +1841,12 @@ async def test_wait_for_qr_login_result_timeout(monkeypatch):
         sleep_calls.append(seconds)
 
     monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.bot.handlers.login.poll_qr_login",
-        fake_poll_qr_login,
-    )
-    monkeypatch.setattr(
         "nonebot_plugin_bilidyn.bot.handlers.login.asyncio.sleep", fake_sleep
     )
 
-    message, result = await _wait_for_qr_login_result()
+    message, result = await _wait_for_qr_login_result(
+        SimpleNamespace(poll=fake_poll_qr_login)  # type: ignore[arg-type]
+    )
 
     assert message == "登录失败 二维码已过期"
     assert result is None

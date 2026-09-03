@@ -83,21 +83,29 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     def fake_setup_scheduler() -> None:
         calls.append("scheduler")
 
-    monkeypatch.setattr(lifecycle, "data_manager", FakeDataManager())
+    data_manager = FakeDataManager()
+    auth_service = SimpleNamespace(
+        ensure_credential_valid=fake_ensure_credential_valid,
+    )
+    live_room_sync_service = SimpleNamespace(
+        refresh_missing_live_room_ids=fake_refresh_live_room_ids,
+    )
+    follow_sync_service = SimpleNamespace(
+        sync_followed_targets=fake_sync_followed_targets,
+    )
+    monkeypatch.setattr(lifecycle, "get_data_manager", lambda: data_manager)
+    monkeypatch.setattr(lifecycle, "get_auth_service", lambda: auth_service)
+    monkeypatch.setattr(
+        lifecycle,
+        "get_live_room_sync_service",
+        lambda: live_room_sync_service,
+    )
+    monkeypatch.setattr(
+        lifecycle,
+        "get_follow_sync_service",
+        lambda: follow_sync_service,
+    )
     monkeypatch.setattr(lifecycle.time, "time", lambda: 123)
-    monkeypatch.setattr(
-        lifecycle, "ensure_credential_valid", fake_ensure_credential_valid
-    )
-    monkeypatch.setattr(
-        lifecycle,
-        "sync_followed_targets",
-        fake_sync_followed_targets,
-    )
-    monkeypatch.setattr(
-        lifecycle,
-        "refresh_missing_live_room_ids",
-        fake_refresh_live_room_ids,
-    )
     monkeypatch.setattr(lifecycle, "setup_scheduler", fake_setup_scheduler)
 
     await lifecycle.startup()
@@ -119,8 +127,8 @@ async def test_bili_login_handler_activates_credential_for_private_ref(monkeypat
     from nonebot_plugin_bilidyn.bot import matcher
     from nonebot_plugin_bilidyn.bot.handlers import login
     from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
+    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
-    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
     credential = CredentialData(sessdata="new-session")
     notice_ref = UserRef("QQClient", "20000")
@@ -141,7 +149,7 @@ async def test_bili_login_handler_activates_credential_for_private_ref(monkeypat
     async def fake_finish(message: str) -> None:
         raise FinishSignal(message)
 
-    async def fake_wait_for_qr_login_result():
+    async def fake_wait_for_qr_login_result(_service):
         events.append(("wait", None))
         return "登录成功!", credential
 
@@ -159,8 +167,13 @@ async def test_bili_login_handler_activates_credential_for_private_ref(monkeypat
         assert notice_ref == UserRef("QQClient", "20000")
         events.append(("activate", dynamic_mode))
 
-    monkeypatch.setattr(login, "start_qr_login", fake_start_qr_login)
-    monkeypatch.setattr(login, "close_qr_login", fake_close_qr_login)
+    qr_login_service = SimpleNamespace(
+        start=fake_start_qr_login,
+        close=fake_close_qr_login,
+    )
+    follow_sync_service = SimpleNamespace(
+        activate_login_credential=fake_activate_login_credential,
+    )
     monkeypatch.setattr(login.UniMessage, "send", fake_send)
     monkeypatch.setattr(
         login,
@@ -172,11 +185,6 @@ async def test_bili_login_handler_activates_credential_for_private_ref(monkeypat
         "_wait_for_qr_login_result",
         fake_wait_for_qr_login_result,
     )
-    monkeypatch.setattr(
-        login,
-        "activate_login_credential",
-        fake_activate_login_credential,
-    )
     monkeypatch.setattr(matcher.bili_login_cmd, "finish", fake_finish)
 
     event = _create_private_event("/bili login")
@@ -184,7 +192,9 @@ async def test_bili_login_handler_activates_credential_for_private_ref(monkeypat
         await login.handle_login(
             SimpleNamespace(self_id="10000"),
             event,
-            DynamicRoutePolicy(dynamic_mode="per_up"),
+            CheckConfig(dynamic_mode="per_up"),
+            qr_login_service,
+            follow_sync_service,
             SimpleNamespace(),
         )
 

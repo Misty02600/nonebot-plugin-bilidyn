@@ -31,13 +31,15 @@ def test_dynamic_mode_config_accepts_only_two_routes():
 
 
 def test_render_config_validates_theme_colors():
-    """测试卡片主题色的默认值、多色写法和错误提示。"""
+    """测试卡片主题色和字体文件配置。"""
     from nonebot_plugin_bilidyn.config import RenderConfig
 
     assert RenderConfig().theme_color == "#D3EDFA"
+    assert RenderConfig().font_file is None
     assert (
         RenderConfig(theme_color="#FB7299； #00A1D6").theme_color == "#FB7299;#00A1D6"
     )
+    assert RenderConfig(font_file="custom.ttf").font_file == "custom.ttf"
     with pytest.raises(ValidationError):
         RenderConfig(theme_color="blue")
 
@@ -45,7 +47,9 @@ def test_render_config_validates_theme_colors():
 @pytest.mark.asyncio
 async def test_following_login_account_itself_is_a_noop(monkeypatch):
     """测试登录账号订阅自身时不会调用关系或关注接口。"""
-    from nonebot_plugin_bilidyn.infra import bili_client
+    from nonebot_plugin_bilidyn.infra.bili_client import BiliClient
+
+    bili_client = BiliClient()
 
     async def unexpected_call(*_args, **_kwargs):
         pytest.fail("登录账号自身不应调用关系接口")
@@ -62,7 +66,9 @@ async def test_following_login_account_itself_is_a_noop(monkeypatch):
 @pytest.mark.asyncio
 async def test_existing_relation_is_not_followed_again(monkeypatch, attribute: int):
     """测试已关注或互粉的目标不会重复发起关注。"""
-    from nonebot_plugin_bilidyn.infra import bili_client
+    from nonebot_plugin_bilidyn.infra.bili_client import BiliClient
+
+    bili_client = BiliClient()
 
     async def fake_relation(_uid: int, _credential):
         return {"relation": {"attribute": attribute}}
@@ -83,7 +89,7 @@ async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
     """测试二维码新凭据先完成关注同步，再保存并启用。"""
     from nonebot_plugin_uniref import UserRef
 
-    from nonebot_plugin_bilidyn.application import follow_sync
+    from nonebot_plugin_bilidyn.application.follow_sync import FollowSyncService
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
 
     credential_data = CredentialData(sessdata="new-session")
@@ -107,16 +113,18 @@ async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
         assert ref == notice_ref
         events.append(("save", data))
 
-    monkeypatch.setattr(follow_sync, "build_credential", fake_build)
-    monkeypatch.setattr(follow_sync, "sync_followed_targets", fake_sync)
-    monkeypatch.setattr(follow_sync.data_manager, "save_login_credential", fake_save)
-    monkeypatch.setattr(
-        follow_sync,
-        "reset_login_invalid_notify_state",
-        lambda: events.append(("reset", "notify_state")),
+    service = FollowSyncService(
+        SimpleNamespace(save_login_credential=fake_save),  # type: ignore[arg-type]
+        SimpleNamespace(build_credential=fake_build),  # type: ignore[arg-type]
+        SimpleNamespace(
+            reset_login_invalid_notify_state=lambda: events.append(
+                ("reset", "notify_state")
+            )
+        ),  # type: ignore[arg-type]
     )
+    monkeypatch.setattr(service, "sync_followed_targets", fake_sync)
 
-    await follow_sync.activate_login_credential(
+    await service.activate_login_credential(
         credential_data,
         dynamic_mode="follow_feed",
         notice_ref=notice_ref,
@@ -132,8 +140,8 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
         dynamic_collection as dynamic_collection,
     )
     from nonebot_plugin_bilidyn.bot import polling as polling
+    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.policies import SchedulerPolicy
 
     targets = [
         TargetState(uid=1, name="UP-1", last_dynamic_ts=70_000),
@@ -182,31 +190,24 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
     async def no_sleep(*_args, **_kwargs):
         return None
 
+    data_manager = SimpleNamespace(
+        get_all_targets=lambda: targets,
+        update_target=fake_update,
+        apply_target_profile=lambda *_args, **_kwargs: None,
+        get_destination_refs_by_target=lambda uid: [f"destination-{uid}"],
+    )
+    bili_client = SimpleNamespace(get_user_dynamics_new=fake_fetch)
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
+
     monkeypatch.setattr(
         polling,
-        "get_scheduler_policy",
-        lambda: SchedulerPolicy(
-            dynamic_mode="per_up",
-            dynamic_interval=30,
-            live_interval=30,
-            low_speed_start=1,
-            low_speed_end=9,
-            low_speed_multiplier=10,
-        ),
+        "get_check_config",
+        lambda: CheckConfig(dynamic_mode="per_up"),
     )
     monkeypatch.setattr(polling.time, "time", lambda: 100_000)
-    monkeypatch.setattr(polling, "get_credential", lambda: "credential")
-    monkeypatch.setattr(polling.data_manager, "get_all_targets", lambda: targets)
-    monkeypatch.setattr(polling, "get_user_dynamics_new", fake_fetch)
-    monkeypatch.setattr(polling.data_manager, "update_target", fake_update)
-    monkeypatch.setattr(
-        polling.data_manager, "apply_target_profile", lambda *_args, **_kwargs: None
-    )
-    monkeypatch.setattr(
-        polling.data_manager,
-        "get_destination_refs_by_target",
-        lambda uid: [f"destination-{uid}"],
-    )
+    monkeypatch.setattr(polling, "get_data_manager", lambda: data_manager)
+    monkeypatch.setattr(polling, "get_bili_client", lambda: bili_client)
+    monkeypatch.setattr(polling, "get_auth_service", lambda: auth_service)
     monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
     monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
@@ -239,8 +240,8 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         dynamic_collection as dynamic_collection,
     )
     from nonebot_plugin_bilidyn.bot import polling as polling
+    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.policies import SchedulerPolicy
 
     targets = [TargetState(uid=1, name="UP-1", last_dynamic_ts=90)]
     if not cursor_anomaly:
@@ -298,32 +299,30 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
     async def no_sleep(*_args, **_kwargs):
         return None
 
+    data_manager = SimpleNamespace(
+        get_all_targets=lambda: targets,
+        update_target=fake_update,
+        apply_target_profile=lambda *_args, **_kwargs: None,
+        get_destination_refs_by_target=lambda uid: [str(uid)],
+    )
+    bili_client = SimpleNamespace(
+        get_followed_dynamic_feed=fake_feed,
+        get_user_dynamics_new=fake_per_up,
+    )
+    auth_service = SimpleNamespace(
+        get_credential=lambda: "credential",
+        reset_login_invalid_notify_state=lambda: None,
+    )
+
     monkeypatch.setattr(
         polling,
-        "get_scheduler_policy",
-        lambda: SchedulerPolicy(
-            dynamic_mode="follow_feed",
-            dynamic_interval=30,
-            live_interval=30,
-            low_speed_start=1,
-            low_speed_end=9,
-            low_speed_multiplier=10,
-        ),
+        "get_check_config",
+        lambda: CheckConfig(dynamic_mode="follow_feed"),
     )
     monkeypatch.setattr(polling.time, "time", lambda: 100)
-    monkeypatch.setattr(polling, "get_credential", lambda: "credential")
-    monkeypatch.setattr(polling.data_manager, "get_all_targets", lambda: targets)
-    monkeypatch.setattr(polling, "get_followed_dynamic_feed", fake_feed)
-    monkeypatch.setattr(polling, "get_user_dynamics_new", fake_per_up)
-    monkeypatch.setattr(polling.data_manager, "update_target", fake_update)
-    monkeypatch.setattr(
-        polling.data_manager, "apply_target_profile", lambda *_args, **_kwargs: None
-    )
-    monkeypatch.setattr(
-        polling.data_manager,
-        "get_destination_refs_by_target",
-        lambda uid: [str(uid)],
-    )
+    monkeypatch.setattr(polling, "get_data_manager", lambda: data_manager)
+    monkeypatch.setattr(polling, "get_bili_client", lambda: bili_client)
+    monkeypatch.setattr(polling, "get_auth_service", lambda: auth_service)
     monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
     monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
@@ -350,32 +349,28 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
 async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
     """测试关注流缺少凭据时不会请求聚合流或逐 UP 接口。"""
     from nonebot_plugin_bilidyn.bot import polling as polling
+    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.policies import SchedulerPolicy
 
     warnings: list[str] = []
 
     async def unexpected_call(*_args, **_kwargs):
         pytest.fail("缺少凭据时不应发起动态请求")
 
+    data_manager = SimpleNamespace(
+        get_all_targets=lambda: [TargetState(uid=1, name="UP-1", last_dynamic_ts=100)]
+    )
+    bili_client = SimpleNamespace()
+    auth_service = SimpleNamespace(get_credential=lambda: None)
+
     monkeypatch.setattr(
         polling,
-        "get_scheduler_policy",
-        lambda: SchedulerPolicy(
-            dynamic_mode="follow_feed",
-            dynamic_interval=30,
-            live_interval=30,
-            low_speed_start=1,
-            low_speed_end=9,
-            low_speed_multiplier=10,
-        ),
+        "get_check_config",
+        lambda: CheckConfig(dynamic_mode="follow_feed"),
     )
-    monkeypatch.setattr(polling, "get_credential", lambda: None)
-    monkeypatch.setattr(
-        polling.data_manager,
-        "get_all_targets",
-        lambda: [TargetState(uid=1, name="UP-1", last_dynamic_ts=100)],
-    )
+    monkeypatch.setattr(polling, "get_data_manager", lambda: data_manager)
+    monkeypatch.setattr(polling, "get_bili_client", lambda: bili_client)
+    monkeypatch.setattr(polling, "get_auth_service", lambda: auth_service)
     monkeypatch.setattr(polling, "collect_followed_dynamic_pages", unexpected_call)
     monkeypatch.setattr(polling, "_check_per_up_targets", unexpected_call)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
@@ -397,13 +392,14 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     from nonebot_plugin_uniref import SceneKind, SceneRef
 
     from nonebot_plugin_bilidyn.application import follow_sync
+    from nonebot_plugin_bilidyn.application.follow_sync import FollowSyncService
     from nonebot_plugin_bilidyn.bot import matcher
     from nonebot_plugin_bilidyn.bot.handlers import (
         subscriptions as subscription_handlers,
     )
     from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
+    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import TargetState
-    from nonebot_plugin_bilidyn.policies import DynamicRoutePolicy
 
     if case == "startup_follow_failure":
         targets = [
@@ -422,14 +418,15 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         async def no_sleep(*_args, **_kwargs):
             return None
 
-        monkeypatch.setattr(
-            follow_sync.data_manager, "get_all_targets", lambda: targets
+        service = FollowSyncService(
+            SimpleNamespace(get_all_targets=lambda: targets),  # type: ignore[arg-type]
+            SimpleNamespace(ensure_user_followed=fake_ensure),  # type: ignore[arg-type]
+            SimpleNamespace(),  # type: ignore[arg-type]
         )
-        monkeypatch.setattr(follow_sync, "ensure_user_followed", fake_ensure)
         monkeypatch.setattr(follow_sync.asyncio, "sleep", no_sleep)
         monkeypatch.setattr(follow_sync.logger, "warning", warnings.append)
 
-        result = await follow_sync.sync_followed_targets(
+        result = await service.sync_followed_targets(
             "credential",
             dynamic_mode="follow_feed",
             trigger="startup",
@@ -471,7 +468,7 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
             events.append(f"remove:{ref.id}")
             return True
 
-    async def fake_fetch(_uid: int):
+    async def fake_fetch(_uid: int, *_services):
         events.append("fetch")
         return target
 
@@ -485,13 +482,16 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
 
     async def fake_resolve(
         _query: str,
+        _data_manager,
         *,
         ref,
     ):
         assert ref == current_ref[0]
         return 1
 
-    monkeypatch.setattr(subscription_handlers, "data_manager", FakeDataManager())
+    data_manager = FakeDataManager()
+    bili_client = SimpleNamespace(ensure_user_followed=fake_ensure)
+    auth_service = SimpleNamespace(get_credential=lambda: "credential")
     monkeypatch.setattr(
         subscription_handlers,
         "resolve_subscription_context",
@@ -501,8 +501,6 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         ),
     )
     monkeypatch.setattr(subscription_handlers, "_fetch_target_state", fake_fetch)
-    monkeypatch.setattr(subscription_handlers, "get_credential", lambda: "credential")
-    monkeypatch.setattr(subscription_handlers, "ensure_user_followed", fake_ensure)
     monkeypatch.setattr(
         subscription_handlers, "resolve_uid_input_or_finish", fake_resolve
     )
@@ -511,12 +509,14 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     monkeypatch.setattr(
         subscription_handlers.logger, "exception", lambda _message: None
     )
-
     with pytest.raises(FinishSignal):
         await subscription_handlers.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
-            DynamicRoutePolicy(dynamic_mode="follow_feed"),
+            CheckConfig(dynamic_mode="follow_feed"),
+            data_manager,
+            bili_client,
+            auth_service,
             uid=SimpleNamespace(result=1),
             session=group_session,
         )
@@ -531,7 +531,10 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         await subscription_handlers.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
-            DynamicRoutePolicy(dynamic_mode="follow_feed"),
+            CheckConfig(dynamic_mode="follow_feed"),
+            data_manager,
+            bili_client,
+            auth_service,
             uid=SimpleNamespace(result=1),
             session=group_session,
         )
@@ -542,6 +545,7 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
             await subscription_handlers.handle_unsub(
                 SimpleNamespace(),
                 SimpleNamespace(),
+                data_manager,
                 uid=SimpleNamespace(result="1"),
                 session=group_session,
             )

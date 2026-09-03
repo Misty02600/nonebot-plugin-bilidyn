@@ -1,9 +1,6 @@
 """Bili Alconna 命令与 matcher 声明。"""
 
-from typing import Annotated
-
 from arclet.alconna import Alconna, Args, Subcommand
-from nonebot.params import Depends
 from nonebot.permission import SUPERUSER
 from nonebot.rule import Rule
 from nonebot_plugin_alconna import on_alconna
@@ -16,9 +13,6 @@ from nonebot_plugin_uninfo import (
     Session,
     UniSession,
 )
-
-from ..dependencies import get_dynamic_route_policy
-from ..policies import DynamicRoutePolicy
 
 bili_cmd = on_alconna(
     Alconna(
@@ -48,11 +42,6 @@ bili_cmd = on_alconna(
     block=False,
     auto_send_output=True,
 )
-
-DynamicRoutePolicyDep = Annotated[
-    DynamicRoutePolicy,
-    Depends(get_dynamic_route_policy),
-]
 
 
 def _is_private_session(session: Session | None = UniSession()) -> bool:

@@ -4,11 +4,13 @@ import time
 
 from nonebot import get_driver, logger
 
-from ..application.follow_sync import sync_followed_targets
-from ..application.live_room_sync import refresh_missing_live_room_ids
-from ..dependencies import get_dynamic_route_policy
-from ..infra.auth import ensure_credential_valid
-from ..infra.data_manager import data_manager
+from ..dependencies import (
+    get_auth_service,
+    get_check_config,
+    get_data_manager,
+    get_follow_sync_service,
+    get_live_room_sync_service,
+)
 from .scheduler import setup_scheduler
 
 driver = get_driver()
@@ -17,6 +19,7 @@ driver = get_driver()
 @driver.on_startup
 async def startup() -> None:
     """初始化动态水位和登录相关数据后注册定时任务。"""
+    data_manager = get_data_manager()
     plugin_started_ts = int(time.time())
     target_count = len(data_manager.get_all_targets())
     advanced_count = data_manager.advance_dynamic_watermarks(plugin_started_ts)
@@ -26,11 +29,11 @@ async def startup() -> None:
         f"advanced_count={advanced_count}, action=advance_startup_watermark"
     )
 
-    credential = await ensure_credential_valid()
-    await refresh_missing_live_room_ids(credential)
-    await sync_followed_targets(
+    credential = await get_auth_service().ensure_credential_valid()
+    await get_live_room_sync_service().refresh_missing_live_room_ids(credential)
+    await get_follow_sync_service().sync_followed_targets(
         credential,
-        dynamic_mode=get_dynamic_route_policy().dynamic_mode,
+        dynamic_mode=get_check_config().dynamic_mode,
         trigger="startup",
     )
     setup_scheduler()

@@ -401,7 +401,7 @@ async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp
 @pytest.mark.asyncio
 async def test_build_card_uses_configured_theme_color(monkeypatch, tmp_path):
     from nonebot_plugin_bilidyn import render
-    from nonebot_plugin_bilidyn.policies import RenderPolicy
+    from nonebot_plugin_bilidyn.config import RenderConfig
     from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
@@ -429,8 +429,8 @@ async def test_build_card_uses_configured_theme_color(monkeypatch, tmp_path):
     }
     monkeypatch.setattr(
         render,
-        "get_render_policy",
-        lambda: RenderPolicy(theme_color="#123456"),
+        "get_render_config",
+        lambda: RenderConfig(theme_color="#123456"),
     )
 
     card = await _build_card(item)

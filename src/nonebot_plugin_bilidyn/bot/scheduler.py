@@ -7,14 +7,14 @@ from nonebot import logger, require
 require("nonebot_plugin_apscheduler")
 from nonebot_plugin_apscheduler import scheduler
 
-from ..dependencies import get_scheduler_policy
+from ..dependencies import get_check_config
 from .polling import check_dynamics, check_lives
 
 
 def _is_low_speed_hour() -> bool:
-    check_policy = get_scheduler_policy()
+    check_config = get_check_config()
     hour = datetime.now().hour
-    start, end = check_policy.low_speed_start, check_policy.low_speed_end
+    start, end = check_config.low_speed_start, check_config.low_speed_end
     if start <= end:
         return start <= hour < end
     return hour >= start or hour < end
@@ -22,15 +22,15 @@ def _is_low_speed_hour() -> bool:
 
 def _effective_interval(base: int) -> int:
     if _is_low_speed_hour():
-        return base * get_scheduler_policy().low_speed_multiplier
+        return base * get_check_config().low_speed_multiplier
     return base
 
 
 def setup_scheduler() -> None:
     """注册动态、直播和间隔刷新任务。"""
-    check_policy = get_scheduler_policy()
-    dynamic_interval = _effective_interval(check_policy.dynamic_interval)
-    live_interval = _effective_interval(check_policy.live_interval)
+    check_config = get_check_config()
+    dynamic_interval = _effective_interval(check_config.dynamic_interval)
+    live_interval = _effective_interval(check_config.live_interval)
 
     scheduler.add_job(
         check_dynamics,
@@ -60,9 +60,9 @@ def setup_scheduler() -> None:
 
 
 def _refresh_intervals() -> None:
-    check_policy = get_scheduler_policy()
-    dynamic_interval = _effective_interval(check_policy.dynamic_interval)
-    live_interval = _effective_interval(check_policy.live_interval)
+    check_config = get_check_config()
+    dynamic_interval = _effective_interval(check_config.dynamic_interval)
+    live_interval = _effective_interval(check_config.live_interval)
 
     dynamic_job = scheduler.get_job("bili_check_dynamics")
     if dynamic_job is not None:

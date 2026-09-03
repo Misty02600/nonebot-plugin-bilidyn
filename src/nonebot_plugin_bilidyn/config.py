@@ -32,6 +32,10 @@ class RenderConfig(BaseModel):
         default="#D3EDFA",
         description="卡片主题色，支持用分号分隔多个十六进制颜色",
     )
+    font_file: str | None = Field(
+        default=None,
+        description="自定义卡片字体文件名或路径",
+    )
 
     @field_validator("theme_color")
     @classmethod

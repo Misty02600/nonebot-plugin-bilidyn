@@ -21,7 +21,7 @@
 | `bili sub` / `bili unsub` / `bili list` | 在当前私聊、群聊或文本频道维护和查看 UP 主订阅 | 订阅以 UserRef 或 SceneRef 隔离；`follow_feed` 下首次全局订阅会先确认远端关注，插件只自动关注、不自动取关 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/subscriptions.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/subscriptions.py)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py) |
 | `bili new` | 在任意会话主动查看最近 1–5 条动态 | 数字 UID 可直接查询；名称只在当前 Ref 的已有订阅中解析；渲染失败时回退为文本 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/dynamics.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/dynamics.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py) |
 | `bili login` | 由超管在私聊发起二维码登录 | 二维码 3 分钟有效，全局同时只允许一个登录流程；`follow_feed` 下先用新账号补齐已有目标关注，再保存凭据和当前 UserRef | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/login.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/login.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py) |
-| `BILI_CHECK__*` / `BILI_RENDER__*` | 选择动态来源、调整轮询与低频时段并配置卡片主题色 | `dynamic_mode` 只接受 `per_up`、`follow_feed`，默认前者；动态与直播默认每 30 秒检查；配置由 Pydantic 校验 | [`config.py`](../../src/nonebot_plugin_bilidyn/config.py) |
+| `BILI_CHECK__*` / `BILI_RENDER__*` | 选择动态来源、调整轮询与低频时段并配置卡片主题和可选字体 | `dynamic_mode` 只接受 `per_up`、`follow_feed`，默认前者；动态与直播默认每 30 秒检查；根配置模块只声明 Schema，依赖提供器集中加载，字体不可用时回退默认字体 | [`config.py`](../../src/nonebot_plugin_bilidyn/config.py)、[`dependencies.py`](../../src/nonebot_plugin_bilidyn/dependencies.py) |
 
 这些入口共同依赖两个概念：
 
@@ -32,14 +32,15 @@
 
 | 逻辑组件 | 职责与边界 | 依赖方向或主要协作 | 拥有的数据或状态 | 主要实现位置 |
 |---|---|---|---|---|
-| Bot 接入 | matcher 集中声明完整命令树、权限和参数结构，handlers 按订阅、动态、登录和帮助分工；共享的场景识别与目标解析不归属单一命令 | 调用应用用例、数据管理、消息构造和 SDK 适配组件；matcher 不反向依赖 handlers | 二维码等待过程、APScheduler 作业和主动投递控制流 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/`](../../src/nonebot_plugin_bilidyn/bot/handlers/)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py)、[`bot/lifecycle.py`](../../src/nonebot_plugin_bilidyn/bot/lifecycle.py)、[`bot/scheduler.py`](../../src/nonebot_plugin_bilidyn/bot/scheduler.py) |
+| 依赖组装 | 一次加载启动配置，并创建进程内共享的 DataManager、BiliClient、认证、二维码登录和应用服务 | 是 composition root；Bot handler 通过 `Depends` 取得依赖，生命周期和定时入口通过 provider 取得同一实例 | 共享服务实例的进程级生命周期 | [`dependencies.py`](../../src/nonebot_plugin_bilidyn/dependencies.py) |
+| Bot 接入 | matcher 集中声明完整命令树、权限和参数结构，handlers 按订阅、动态、登录和帮助分工；共享的场景识别与目标解析不归属单一命令 | 调用注入的应用服务、数据管理和 B 站客户端；matcher 不反向依赖 handlers | 二维码等待过程、APScheduler 作业和主动投递控制流 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/`](../../src/nonebot_plugin_bilidyn/bot/handlers/)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py)、[`bot/lifecycle.py`](../../src/nonebot_plugin_bilidyn/bot/lifecycle.py)、[`bot/scheduler.py`](../../src/nonebot_plugin_bilidyn/bot/scheduler.py) |
 | 定时检测与投递 | 按配置轮询逐 UP 或聚合关注流，共同推进逐 UID 基线、构建消息并发送；直播仍独立轮询 | 应用层收集器负责动态分页与 6 小时追赶边界，Bot 轮询入口处理登录、聚合异常兜底、资料和投递 | 目标的 `last_dynamic_ts` 和直播状态 | [`bot/polling.py`](../../src/nonebot_plugin_bilidyn/bot/polling.py)、[`application/dynamic_collection.py`](../../src/nonebot_plugin_bilidyn/application/dynamic_collection.py)、[`render/messages.py`](../../src/nonebot_plugin_bilidyn/render/messages.py) |
 | 领域模型与资料归一化 | 定义持久化模型，将 B 站返回值收敛成内部状态和展示资料 | 不拥有 I/O；被命令、调度、渲染和持久化共同使用 | 模型结构与字段合并规则 | [`core/data_models.py`](../../src/nonebot_plugin_bilidyn/core/data_models.py)、[`core/profile.py`](../../src/nonebot_plugin_bilidyn/core/profile.py) |
 | 本地持久化 | 原子读写 Ref 归属、共享目标状态和登录状态，回收无订阅目标 | 使用 localstore 决定目录、msgspec 编解码、`atomic_save` 替换文件；轮询只读取被真实订阅引用的目标 | `destinations.json`、`targets.json`、`credential.json` | [`infra/data_manager.py`](../../src/nonebot_plugin_bilidyn/infra/data_manager.py) |
-| B 站访问与登录 | 隔离 `bilibili-api-python` 的逐 UP、聚合流、关系查询和关注调用；校验、刷新凭据并控制失效提醒 | SDK 适配层被命令和调度调用；只封装关注，不提供自动取关工作流 | 全局二维码会话、登录失效通知标记与锁、持久化登录状态 | [`infra/bili_client.py`](../../src/nonebot_plugin_bilidyn/infra/bili_client.py)、[`infra/auth.py`](../../src/nonebot_plugin_bilidyn/infra/auth.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py) |
-| 卡片渲染 | 将 B 站动态/直播数据转换为内部卡片模型和 PNG；下载外部图片并提供文本回退上游 | 使用 htmlrender/Jinja 模板和 localstore 缓存目录 | 图片缓存与渲染期卡片模型 | [`render/__init__.py`](../../src/nonebot_plugin_bilidyn/render/__init__.py)、[`render/models.py`](../../src/nonebot_plugin_bilidyn/render/models.py)、[`render/templates/`](../../src/nonebot_plugin_bilidyn/render/templates/) |
+| B 站访问与登录 | `BiliClient` 隔离 `bilibili-api-python` 的逐 UP、聚合流、关系查询和关注调用；认证与二维码服务分别管理凭据和登录会话 | 具体服务由 composition root 创建后注入 Bot 或 application；只封装关注，不提供自动取关工作流 | 全局二维码会话、登录失效通知标记与锁、持久化登录状态 | [`infra/bili_client.py`](../../src/nonebot_plugin_bilidyn/infra/bili_client.py)、[`infra/auth.py`](../../src/nonebot_plugin_bilidyn/infra/auth.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py)、[`dependencies.py`](../../src/nonebot_plugin_bilidyn/dependencies.py) |
+| 卡片渲染 | 将 B 站动态/直播数据转换为内部卡片模型和 PNG；下载外部图片并提供文本回退上游 | 使用 htmlrender/Jinja 模板和 localstore 缓存目录；可在启动配置中解析应用私有字体 | 图片缓存与渲染期卡片模型 | [`render/__init__.py`](../../src/nonebot_plugin_bilidyn/render/__init__.py)、[`render/models.py`](../../src/nonebot_plugin_bilidyn/render/models.py)、[`render/templates/`](../../src/nonebot_plugin_bilidyn/render/templates/) |
 
-整体依赖从 `bot` 接入层指向 `application` 用例、领域模型、消息渲染和 `infra` 适配层。`core` 不直接持有文件、NoneBot 生命周期或 B 站 SDK 客户端；运行时 Target 和具体 Bot 路由均不持久化，只保存 Ref。
+项目采用实用 Application 模式：composition root 组装具体 infra 与 application 服务，`bot` 入口取得这些依赖后执行业务流程，application 可以直接依赖唯一且稳定的具体 `DataManager` 与 `BiliClient`。当前没有第二种 B 站或存储实现，因此不额外建立 port。`core` 不直接持有文件、NoneBot 生命周期或 B 站 SDK 客户端；运行时 Target 和具体 Bot 路由均不持久化，只保存 Ref。
 
 ## 最重要的质量目标和约束
 
@@ -78,6 +79,8 @@ localstore 的插件数据目录保存：
 | `credential.json` | 登录组件 | 二维码登录凭据、刷新结果和最后一次成功登录的 UserRef；不从 `.env` 注入凭据 |
 
 localstore 的插件缓存目录保存渲染阶段下载的图片。二维码登录会话和通知去重只存在于当前 Python 进程内，重启后不保留；失效提醒目标随登录状态持久化。
+
+localstore 的插件配置目录下可由部署者放置 `fonts/` 字体文件；插件只读取配置指定的文件，不复制、下载或管理字体。
 
 ## 关键决定
 

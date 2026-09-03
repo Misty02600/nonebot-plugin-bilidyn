@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import TypeVar
 
 import msgspec
-import nonebot_plugin_localstore as store
 from boltons.fileutils import atomic_save
 from nonebot_plugin_uniref import UserRef, decode_ref, encode_ref
 
@@ -424,6 +423,3 @@ class DataManager:
             raise
 
     # endregion
-
-
-data_manager = DataManager(store.get_data_dir("nonebot_plugin_bilidyn"))

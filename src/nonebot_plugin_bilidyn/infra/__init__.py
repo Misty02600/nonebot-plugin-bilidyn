@@ -1,5 +1,6 @@
-"""基础设施导出。"""
+"""基础设施实现。"""
 
-from .data_manager import DataManager, data_manager
+from .bili_client import BiliClient
+from .data_manager import DataManager
 
-__all__ = ["DataManager", "data_manager"]
+__all__ = ("BiliClient", "DataManager")

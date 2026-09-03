@@ -26,19 +26,15 @@ from ..core.profile import (
     apply_profile_updates,
     extract_profile_from_author,
 )
-from ..dependencies import get_scheduler_policy
-from ..infra.auth import (
-    get_credential,
-    is_login_invalid_error,
-    notify_login_invalid_once,
-    reset_login_invalid_notify_state,
+from ..dependencies import (
+    get_auth_service,
+    get_bili_client,
+    get_check_config,
+    get_data_manager,
 )
-from ..infra.bili_client import (
-    get_followed_dynamic_feed,
-    get_live_room_info,
-    get_user_dynamics_new,
-)
-from ..infra.data_manager import data_manager
+from ..infra.auth import AuthService, is_login_invalid_error
+from ..infra.bili_client import BiliClient
+from ..infra.data_manager import DataManager
 from ..render.messages import (
     build_dynamic_push_message,
     build_live_push_message,
@@ -125,6 +121,7 @@ def _log_discarded_catchup_items(
 async def _process_dynamic_collection(
     targets: list[TargetState],
     collection: DynamicCollection,
+    data_manager: DataManager,
     *,
     dynamic_mode: str,
 ) -> None:
@@ -174,6 +171,9 @@ async def _check_per_up_target(
     target: TargetState,
     credential,
     cycle_started_ts: int,
+    data_manager: DataManager,
+    bili_client: BiliClient,
+    auth_service: AuthService,
     *,
     dynamic_mode: str,
     source: str,
@@ -184,11 +184,11 @@ async def _check_per_up_target(
             coerce_int(target.last_dynamic_ts),
             cycle_started_ts,
             credential,
-            get_user_dynamics_new,
+            bili_client.get_user_dynamics_new,
         )
     except DynamicFetchError as exc:
         if is_login_invalid_error(exc.cause):
-            await notify_login_invalid_once()
+            await auth_service.notify_login_invalid_once()
             logger.warning(
                 f"检测 {target.name}({target.uid}) 动态时发现 B 站登录已失效，"
                 f"dynamic_mode={dynamic_mode}, source={source}, pages={exc.pages}, "
@@ -213,6 +213,7 @@ async def _check_per_up_target(
     await _process_dynamic_collection(
         [target],
         collection,
+        data_manager,
         dynamic_mode=dynamic_mode,
     )
     return True
@@ -222,6 +223,9 @@ async def _check_per_up_targets(
     targets: list[TargetState],
     credential,
     cycle_started_ts: int,
+    data_manager: DataManager,
+    bili_client: BiliClient,
+    auth_service: AuthService,
     *,
     dynamic_mode: str,
     source: str,
@@ -231,6 +235,9 @@ async def _check_per_up_targets(
             target,
             credential,
             cycle_started_ts,
+            data_manager,
+            bili_client,
+            auth_service,
             dynamic_mode=dynamic_mode,
             source=source,
         )
@@ -245,6 +252,9 @@ async def _check_follow_feed_targets(
     targets: list[TargetState],
     credential,
     cycle_started_ts: int,
+    data_manager: DataManager,
+    bili_client: BiliClient,
+    auth_service: AuthService,
 ) -> None:
     baselines = {target.uid: coerce_int(target.last_dynamic_ts) for target in targets}
     if credential is None:
@@ -261,12 +271,12 @@ async def _check_follow_feed_targets(
             baselines,
             cycle_started_ts,
             credential,
-            get_followed_dynamic_feed,
+            bili_client.get_followed_dynamic_feed,
         )
-        reset_login_invalid_notify_state()
+        auth_service.reset_login_invalid_notify_state()
     except DynamicFetchError as exc:
         if is_login_invalid_error(exc.cause):
-            await notify_login_invalid_once()
+            await auth_service.notify_login_invalid_once()
             logger.warning(
                 "聚合动态请求发现 B 站登录已失效: "
                 f"dynamic_mode=follow_feed, uids={sorted(baselines)}, "
@@ -285,6 +295,7 @@ async def _check_follow_feed_targets(
             await _process_dynamic_collection(
                 targets,
                 collection,
+                data_manager,
                 dynamic_mode="follow_feed",
             )
             return
@@ -300,6 +311,9 @@ async def _check_follow_feed_targets(
         targets,
         credential,
         cycle_started_ts,
+        data_manager,
+        bili_client,
+        auth_service,
         dynamic_mode="follow_feed",
         source="per_up_fallback",
     )
@@ -307,21 +321,34 @@ async def _check_follow_feed_targets(
 
 async def check_dynamics() -> None:
     """按配置的来源检测所有订阅用户的新动态。"""
-    credential = get_credential()
+    data_manager = get_data_manager()
+    bili_client = get_bili_client()
+    auth_service = get_auth_service()
+    credential = auth_service.get_credential()
     targets = data_manager.get_all_targets()
     if not targets:
         return
 
     cycle_started_ts = int(time.time())
-    dynamic_mode = get_scheduler_policy().dynamic_mode
+    dynamic_mode = get_check_config().dynamic_mode
     if dynamic_mode == "follow_feed":
-        await _check_follow_feed_targets(targets, credential, cycle_started_ts)
+        await _check_follow_feed_targets(
+            targets,
+            credential,
+            cycle_started_ts,
+            data_manager,
+            bili_client,
+            auth_service,
+        )
         return
 
     await _check_per_up_targets(
         targets,
         credential,
         cycle_started_ts,
+        data_manager,
+        bili_client,
+        auth_service,
         dynamic_mode="per_up",
         source="per_up",
     )
@@ -332,7 +359,10 @@ async def check_dynamics() -> None:
 
 async def check_lives() -> None:
     """检测订阅用户的直播状态"""
-    credential = get_credential()
+    data_manager = get_data_manager()
+    bili_client = get_bili_client()
+    auth_service = get_auth_service()
+    credential = auth_service.get_credential()
     targets = data_manager.get_all_targets()
     if not targets:
         return
@@ -341,7 +371,10 @@ async def check_lives() -> None:
         if not target.live_room_id:
             continue
         try:
-            info = await get_live_room_info(target.live_room_id, credential)
+            info = await bili_client.get_live_room_info(
+                target.live_room_id,
+                credential,
+            )
             if not info:
                 continue
 
@@ -396,7 +429,7 @@ async def check_lives() -> None:
 
         except Exception as exc:
             if is_login_invalid_error(exc):
-                await notify_login_invalid_once()
+                await auth_service.notify_login_invalid_once()
                 logger.warning(
                     f"检测 {target.name}({target.uid}) 直播状态时发现 B 站登录已失效，"
                     "本轮直播检测提前结束"

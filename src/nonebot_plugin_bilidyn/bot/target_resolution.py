@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from nonebot_plugin_uniref import SceneKind, SceneRef, UserRef
 
 from ..core.data_models import SubscriptionRef
-from ..infra.data_manager import data_manager
+from ..infra.data_manager import DataManager
 from .matcher import bili_cmd
 
 _MAX_CANDIDATES = 5
@@ -34,6 +34,7 @@ class UserResolveResult:
 
 def resolve_subscription_target(
     query: str,
+    data_manager: DataManager,
     *,
     ref: SubscriptionRef | None = None,
 ) -> UserResolveResult:
@@ -113,12 +114,14 @@ def _format_resolve_candidates(
 
 async def resolve_uid_input_or_finish(
     raw_uid: str,
+    data_manager: DataManager,
     *,
     ref: SubscriptionRef | None = None,
 ) -> int:
     """解析 UID 输入，并由根 matcher 结束无法解析的命令。"""
     result = resolve_subscription_target(
         raw_uid,
+        data_manager,
         ref=ref,
     )
     if result.uid is not None:
