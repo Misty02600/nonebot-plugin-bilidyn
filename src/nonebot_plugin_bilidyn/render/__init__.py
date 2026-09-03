@@ -14,7 +14,6 @@ import nonebot_plugin_localstore as store
 from nonebot import require
 
 from ..core.data_models import TargetState
-from ..dependencies import get_render_config, get_render_font_uri
 from .downloader import download_image, download_images
 from .models import (
     CardAuthor,
@@ -87,13 +86,19 @@ _RICH_TEXT_KIND_MAP: dict[str, str] = {
 }
 
 
-async def render_dynamic_card(item: dict, target: TargetState | None = None) -> bytes:
+async def render_dynamic_card(
+    item: dict,
+    target: TargetState | None = None,
+    *,
+    theme_color: str,
+    font_uri: str | None,
+) -> bytes:
     """将 bilibili 动态数据渲染为 PNG 图片。"""
-    card = await _build_card(item, target)
+    card = await _build_card(item, target, theme_color=theme_color)
     return await template_to_pic(
         template_path=str(_TEMPLATE_DIR),
         template_name="dynamic_card.html.jinja",
-        templates={"card": card, "font_uri": get_render_font_uri()},
+        templates={"card": card, "font_uri": font_uri},
         pages={"viewport": {"width": 800, "height": 100}},
     )
 
@@ -104,13 +109,23 @@ async def render_live_card(
     room_id: int,
     cover_url: str = "",
     area_name: str = "",
+    *,
+    theme_color: str,
+    font_uri: str | None,
 ) -> bytes:
     """将直播通知渲染为 PNG 图片。"""
-    card = await _build_live_card(target, title, room_id, cover_url, area_name)
+    card = await _build_live_card(
+        target,
+        title,
+        room_id,
+        cover_url,
+        area_name,
+        theme_color=theme_color,
+    )
     return await template_to_pic(
         template_path=str(_TEMPLATE_DIR),
         template_name="live_card.html.jinja",
-        templates={"card": card, "font_uri": get_render_font_uri()},
+        templates={"card": card, "font_uri": font_uri},
         pages={"viewport": {"width": 800, "height": 100}},
     )
 
@@ -121,19 +136,20 @@ async def _build_live_card(
     room_id: int,
     cover_url: str = "",
     area_name: str = "",
+    *,
+    theme_color: str,
 ) -> LiveCard:
     """构建 Mirai 风格的直播通知卡片数据。"""
     author = await _build_author_from_target(target)
     cover_path = await _download_optional_image(cover_url)
     url = f"https://live.bilibili.com/{room_id}"
     started_at = target.live_start_ts or int(datetime.now().timestamp())
-    theme_spec = _resolve_theme_spec()
     return LiveCard(
         author=author,
         top_label="直播",
         top_right_text="",
         ornament_mode=_LIVE_ORNAMENT_MODE,
-        background_gradient=_build_background_gradient(theme_spec),
+        background_gradient=_build_background_gradient(theme_color),
         qr_code_uri="",
         title=title,
         started_at=started_at,
@@ -176,6 +192,7 @@ async def _build_card(
     item: Mapping[str, Any],
     target: TargetState | None = None,
     *,
+    theme_color: str,
     is_forward: bool = False,
 ) -> DynamicCard:
     """从 bilibili 动态 API 数据构建卡片。"""
@@ -190,8 +207,6 @@ async def _build_card(
     timestamp = _to_optional_int(author_module.get("pub_ts"))
     links = _build_links(item, dtype, major)
     top_label = "转发动态" if dtype == "DYNAMIC_TYPE_FORWARD" else "动态"
-    theme_spec = _resolve_theme_spec()
-
     blocks: list[CardBlock] = []
     exclusive_placeholder = _is_exclusive_placeholder(author_module, major)
     if exclusive_placeholder:
@@ -225,7 +240,11 @@ async def _build_card(
             blocks.append(
                 CardBlock(
                     kind="repost",
-                    nested_card=await _build_card(orig, is_forward=True),
+                    nested_card=await _build_card(
+                        orig,
+                        theme_color=theme_color,
+                        is_forward=True,
+                    ),
                 )
             )
 
@@ -243,7 +262,7 @@ async def _build_card(
         top_icon="forward" if dtype == "DYNAMIC_TYPE_FORWARD" else "bilibili",
         top_right_text="",
         ornament_mode=_DYNAMIC_ORNAMENT_MODE,
-        background_gradient=_build_background_gradient(theme_spec),
+        background_gradient=_build_background_gradient(theme_color),
         qr_code_uri="",
         timestamp=timestamp,
         links=links,
@@ -951,10 +970,6 @@ def _normalize_color(value: Any) -> str:
     if len(color) == 6 and all(char in hexdigits for char in color):
         return f"#{color}"
     return ""
-
-
-def _resolve_theme_spec() -> str:
-    return get_render_config().theme_color
 
 
 def _build_background_gradient(theme_spec: str) -> str:

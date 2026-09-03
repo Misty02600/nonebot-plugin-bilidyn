@@ -5,7 +5,7 @@
 
 ## 结果
 
-插件通过 `BILI_CHECK__DYNAMIC_MODE` 同时支持两条动态检测路线：
+插件通过 `BILI_DYNAMIC_MODE` 同时支持两条动态检测路线：
 
 - `per_up` 是默认值，逐个请求本地订阅 UP 的动态，不改变登录账号关注关系。
 - `follow_feed` 使用登录账号的聚合动态流，按作者 UID 过滤本地目标，适合订阅 UP 较多的部署。
@@ -34,7 +34,7 @@
 
 ## 主要实现
 
-- [`config.py::CheckConfig`](../../../src/nonebot_plugin_bilidyn/config.py)：公开模式配置和值域。
+- [`config.py::Config`](../../../src/nonebot_plugin_bilidyn/config.py)：公开模式配置和值域。
 - [`application/dynamic_collection.py`](../../../src/nonebot_plugin_bilidyn/application/dynamic_collection.py)：两种分页收集器、共同水位和追赶窗口。
 - [`application/follow_sync.py`](../../../src/nonebot_plugin_bilidyn/application/follow_sync.py)：登录账号自身判定、已有目标关注同步，以及新凭据持久化前同步。
 - [`bot/polling.py`](../../../src/nonebot_plugin_bilidyn/bot/polling.py)：模式分流、关注流回退、共同处理与主动投递。

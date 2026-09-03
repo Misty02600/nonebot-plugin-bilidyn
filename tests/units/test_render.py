@@ -80,7 +80,7 @@ async def test_build_card_parses_opus_and_rich_text(monkeypatch, tmp_path):
         },
     }
 
-    card = await _build_card(item)
+    card = await _build_card(item, theme_color="#D3EDFA")
 
     assert [block.kind for block in card.blocks] == [
         "headline",
@@ -156,7 +156,7 @@ async def test_build_card_places_repost_before_additional(monkeypatch, tmp_path)
         },
     }
 
-    card = await _build_card(item)
+    card = await _build_card(item, theme_color="#D3EDFA")
 
     assert [block.kind for block in card.blocks] == ["richtext", "repost", "media"]
     assert [link.label for link in card.links] == ["动态", "原动态"]
@@ -204,7 +204,7 @@ async def test_build_card_parses_live_rcmd_links(monkeypatch, tmp_path):
         },
     }
 
-    card = await _build_card(item)
+    card = await _build_card(item, theme_color="#D3EDFA")
 
     assert len(card.blocks) == 1
     block = card.blocks[0]
@@ -251,7 +251,7 @@ async def test_build_card_formats_archive_badges_like_mirai(monkeypatch, tmp_pat
         },
     }
 
-    card = await _build_card(item)
+    card = await _build_card(item, theme_color="#D3EDFA")
 
     assert len(card.blocks) == 1
     block = card.blocks[0]
@@ -289,7 +289,7 @@ async def test_build_card_renders_exclusive_placeholder(monkeypatch, tmp_path):
         },
     }
 
-    card = await _build_card(item)
+    card = await _build_card(item, theme_color="#D3EDFA")
 
     assert len(card.blocks) == 1
     assert card.blocks[0].kind == "placeholder"
@@ -350,6 +350,7 @@ async def test_build_live_card_uses_mirai_style_header_data(monkeypatch, tmp_pat
         5082,
         "https://example.com/live-cover.jpg",
         "虚拟主播",
+        theme_color="#D3EDFA",
     )
 
     assert card.title == "今晚十点开播"
@@ -389,7 +390,7 @@ async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp
         },
     }
 
-    card = await _build_card(item)
+    card = await _build_card(item, theme_color="#D3EDFA")
 
     assert card.top_label == "动态"
     assert card.top_right_text == ""
@@ -400,8 +401,6 @@ async def test_build_card_uses_mirai_default_badge_and_ornament(monkeypatch, tmp
 
 @pytest.mark.asyncio
 async def test_build_card_uses_configured_theme_color(monkeypatch, tmp_path):
-    from nonebot_plugin_bilidyn import render
-    from nonebot_plugin_bilidyn.config import RenderConfig
     from nonebot_plugin_bilidyn.render import _build_card
 
     _install_fake_downloaders(monkeypatch, tmp_path)
@@ -427,13 +426,7 @@ async def test_build_card_uses_configured_theme_color(monkeypatch, tmp_path):
             },
         },
     }
-    monkeypatch.setattr(
-        render,
-        "get_render_config",
-        lambda: RenderConfig(theme_color="#123456"),
-    )
-
-    card = await _build_card(item)
+    card = await _build_card(item, theme_color="#123456")
 
     assert card.background_gradient.startswith("linear-gradient(")
     assert "#d3edfa" not in card.background_gradient

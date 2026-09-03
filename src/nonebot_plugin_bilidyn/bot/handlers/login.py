@@ -9,9 +9,9 @@ from nonebot_plugin_uniref import UserRef
 
 from ...core.data_models import CredentialData
 from ...dependencies import (
-    CheckConfigDep,
     FollowSyncServiceDep,
     QrLoginServiceDep,
+    dynamic_mode,
 )
 from ...infra.bili_client import QrCodeLoginEvents
 from ...infra.qr_login import QrLoginInProgressError, QrLoginService
@@ -47,7 +47,6 @@ async def _wait_for_qr_login_result(
 async def handle_login(
     bot: Bot,
     event: Event,
-    check_config: CheckConfigDep,
     qr_login_service: QrLoginServiceDep,
     follow_sync_service: FollowSyncServiceDep,
     session: Session = UniSession(),
@@ -73,7 +72,7 @@ async def handle_login(
         if credential is not None:
             await follow_sync_service.activate_login_credential(
                 credential,
-                dynamic_mode=check_config.dynamic_mode,
+                dynamic_mode=dynamic_mode,
                 notice_ref=context.ref,
             )
     finally:

@@ -21,27 +21,28 @@ def _dynamic_item(uid: int, pub_ts: int, dynamic_id: str) -> dict:
 
 def test_dynamic_mode_config_accepts_only_two_routes():
     """测试动态来源默认值和公开配置值域。"""
-    from nonebot_plugin_bilidyn.config import CheckConfig
+    from nonebot_plugin_bilidyn.config import Config
 
-    assert CheckConfig().dynamic_mode == "per_up"
-    assert CheckConfig(dynamic_mode="per_up").dynamic_mode == "per_up"
-    assert CheckConfig(dynamic_mode="follow_feed").dynamic_mode == "follow_feed"
+    assert Config().bili_dynamic_mode == "per_up"
+    assert Config(bili_dynamic_mode="per_up").bili_dynamic_mode == "per_up"
+    assert Config(bili_dynamic_mode="follow_feed").bili_dynamic_mode == "follow_feed"
     with pytest.raises(ValidationError):
-        CheckConfig(dynamic_mode="auto")  # type: ignore[arg-type]
+        Config(bili_dynamic_mode="auto")  # type: ignore[arg-type]
 
 
 def test_render_config_validates_theme_colors():
     """测试卡片主题色和字体文件配置。"""
-    from nonebot_plugin_bilidyn.config import RenderConfig
+    from nonebot_plugin_bilidyn.config import Config
 
-    assert RenderConfig().theme_color == "#D3EDFA"
-    assert RenderConfig().font_file is None
+    assert Config().bili_theme_color == "#D3EDFA"
+    assert Config().bili_font_file is None
     assert (
-        RenderConfig(theme_color="#FB7299； #00A1D6").theme_color == "#FB7299;#00A1D6"
+        Config(bili_theme_color="#FB7299； #00A1D6").bili_theme_color
+        == "#FB7299;#00A1D6"
     )
-    assert RenderConfig(font_file="custom.ttf").font_file == "custom.ttf"
+    assert Config(bili_font_file="custom.ttf").bili_font_file == "custom.ttf"
     with pytest.raises(ValidationError):
-        RenderConfig(theme_color="blue")
+        Config(bili_theme_color="blue")
 
 
 @pytest.mark.asyncio
@@ -140,7 +141,7 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
         dynamic_collection as dynamic_collection,
     )
     from nonebot_plugin_bilidyn.bot import polling as polling
-    from nonebot_plugin_bilidyn.config import CheckConfig
+    from nonebot_plugin_bilidyn.config import Config
     from nonebot_plugin_bilidyn.core.data_models import TargetState
 
     targets = [
@@ -181,8 +182,10 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
         update_calls.append((uid, value))
         next(target for target in targets if target.uid == uid).last_dynamic_ts = value
 
-    async def fake_render(item, _target):
+    async def fake_render(item, _target, **_kwargs):
         return item["id_str"]
+
+    card_renderer = SimpleNamespace(build_dynamic_push_message=fake_render)
 
     async def fake_send(_destinations, message, **kwargs):
         send_calls.append((kwargs["target_label"], message))
@@ -199,22 +202,19 @@ async def test_per_up_route_paginates_and_applies_six_hour_cutoff(monkeypatch):
     bili_client = SimpleNamespace(get_user_dynamics_new=fake_fetch)
     auth_service = SimpleNamespace(get_credential=lambda: "credential")
 
-    monkeypatch.setattr(
-        polling,
-        "get_check_config",
-        lambda: CheckConfig(dynamic_mode="per_up"),
-    )
     monkeypatch.setattr(polling.time, "time", lambda: 100_000)
-    monkeypatch.setattr(polling, "get_data_manager", lambda: data_manager)
-    monkeypatch.setattr(polling, "get_bili_client", lambda: bili_client)
-    monkeypatch.setattr(polling, "get_auth_service", lambda: auth_service)
-    monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
     monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
     monkeypatch.setattr(polling.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(dynamic_collection.asyncio, "sleep", no_sleep)
 
-    await polling.check_dynamics()
+    await polling.check_dynamics(
+        Config(bili_dynamic_mode="per_up"),
+        data_manager,  # type: ignore[arg-type]
+        bili_client,  # type: ignore[arg-type]
+        auth_service,  # type: ignore[arg-type]
+        card_renderer,  # type: ignore[arg-type]
+    )
 
     assert fetch_calls == [(1, ""), (1, "next"), (2, "")]
     assert update_calls == [(1, 99_000), (2, 85_000)]
@@ -240,7 +240,7 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         dynamic_collection as dynamic_collection,
     )
     from nonebot_plugin_bilidyn.bot import polling as polling
-    from nonebot_plugin_bilidyn.config import CheckConfig
+    from nonebot_plugin_bilidyn.config import Config
     from nonebot_plugin_bilidyn.core.data_models import TargetState
 
     targets = [TargetState(uid=1, name="UP-1", last_dynamic_ts=90)]
@@ -290,8 +290,10 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         value = kwargs["last_dynamic_ts"]
         next(target for target in targets if target.uid == uid).last_dynamic_ts = value
 
-    async def fake_render(item, _target):
+    async def fake_render(item, _target, **_kwargs):
         return item["id_str"]
+
+    card_renderer = SimpleNamespace(build_dynamic_push_message=fake_render)
 
     async def fake_send(_destinations, message, **_kwargs):
         send_calls.append(message)
@@ -314,24 +316,27 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
         reset_login_invalid_notify_state=lambda: None,
     )
 
-    monkeypatch.setattr(
-        polling,
-        "get_check_config",
-        lambda: CheckConfig(dynamic_mode="follow_feed"),
-    )
     monkeypatch.setattr(polling.time, "time", lambda: 100)
-    monkeypatch.setattr(polling, "get_data_manager", lambda: data_manager)
-    monkeypatch.setattr(polling, "get_bili_client", lambda: bili_client)
-    monkeypatch.setattr(polling, "get_auth_service", lambda: auth_service)
-    monkeypatch.setattr(polling, "build_dynamic_push_message", fake_render)
     monkeypatch.setattr(polling, "_send_to_destinations", fake_send)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
     monkeypatch.setattr(polling.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(dynamic_collection.asyncio, "sleep", no_sleep)
 
-    await polling.check_dynamics()
+    await polling.check_dynamics(
+        Config(bili_dynamic_mode="follow_feed"),
+        data_manager,  # type: ignore[arg-type]
+        bili_client,  # type: ignore[arg-type]
+        auth_service,  # type: ignore[arg-type]
+        card_renderer,  # type: ignore[arg-type]
+    )
     if not cursor_anomaly:
-        await polling.check_dynamics()
+        await polling.check_dynamics(
+            Config(bili_dynamic_mode="follow_feed"),
+            data_manager,  # type: ignore[arg-type]
+            bili_client,  # type: ignore[arg-type]
+            auth_service,  # type: ignore[arg-type]
+            card_renderer,  # type: ignore[arg-type]
+        )
 
     if cursor_anomaly:
         assert feed_offsets == [None, 10]
@@ -349,7 +354,7 @@ async def test_follow_feed_route_resets_offset_and_falls_back_safely(
 async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
     """测试关注流缺少凭据时不会请求聚合流或逐 UP 接口。"""
     from nonebot_plugin_bilidyn.bot import polling as polling
-    from nonebot_plugin_bilidyn.config import CheckConfig
+    from nonebot_plugin_bilidyn.config import Config
     from nonebot_plugin_bilidyn.core.data_models import TargetState
 
     warnings: list[str] = []
@@ -363,19 +368,17 @@ async def test_follow_feed_without_credential_skips_cycle(monkeypatch):
     bili_client = SimpleNamespace()
     auth_service = SimpleNamespace(get_credential=lambda: None)
 
-    monkeypatch.setattr(
-        polling,
-        "get_check_config",
-        lambda: CheckConfig(dynamic_mode="follow_feed"),
-    )
-    monkeypatch.setattr(polling, "get_data_manager", lambda: data_manager)
-    monkeypatch.setattr(polling, "get_bili_client", lambda: bili_client)
-    monkeypatch.setattr(polling, "get_auth_service", lambda: auth_service)
     monkeypatch.setattr(polling, "collect_followed_dynamic_pages", unexpected_call)
     monkeypatch.setattr(polling, "_check_per_up_targets", unexpected_call)
     monkeypatch.setattr(polling.logger, "warning", warnings.append)
 
-    await polling.check_dynamics()
+    await polling.check_dynamics(
+        Config(bili_dynamic_mode="follow_feed"),
+        data_manager,  # type: ignore[arg-type]
+        bili_client,  # type: ignore[arg-type]
+        auth_service,  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+    )
 
     assert len(warnings) == 1
     assert "stop_reason=missing_credential" in warnings[0]
@@ -398,7 +401,6 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         subscriptions as subscription_handlers,
     )
     from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
-    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import TargetState
 
     if case == "startup_follow_failure":
@@ -509,11 +511,11 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
     monkeypatch.setattr(
         subscription_handlers.logger, "exception", lambda _message: None
     )
+    monkeypatch.setattr(subscription_handlers, "dynamic_mode", "follow_feed")
     with pytest.raises(FinishSignal):
         await subscription_handlers.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
-            CheckConfig(dynamic_mode="follow_feed"),
             data_manager,
             bili_client,
             auth_service,
@@ -531,7 +533,6 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
         await subscription_handlers.handle_sub(
             SimpleNamespace(),
             SimpleNamespace(),
-            CheckConfig(dynamic_mode="follow_feed"),
             data_manager,
             bili_client,
             auth_service,

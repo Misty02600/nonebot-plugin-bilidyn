@@ -52,6 +52,8 @@ def _create_group_event(message: str, group_id: int = 10001) -> GroupMessageEven
 async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     """测试插件启动时先推进本地水位，再执行网络步骤并注册任务。"""
     from nonebot_plugin_bilidyn.bot import lifecycle
+    from nonebot_plugin_bilidyn.config import Config
+    from nonebot_plugin_bilidyn.render.messages import CardRenderer
 
     calls: list[str] = []
 
@@ -80,7 +82,7 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
         assert trigger == "startup"
         calls.append(f"follows:{credential}")
 
-    def fake_setup_scheduler() -> None:
+    def fake_setup_scheduler(*_args) -> None:
         calls.append("scheduler")
 
     data_manager = FakeDataManager()
@@ -93,22 +95,18 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
     follow_sync_service = SimpleNamespace(
         sync_followed_targets=fake_sync_followed_targets,
     )
-    monkeypatch.setattr(lifecycle, "get_data_manager", lambda: data_manager)
-    monkeypatch.setattr(lifecycle, "get_auth_service", lambda: auth_service)
-    monkeypatch.setattr(
-        lifecycle,
-        "get_live_room_sync_service",
-        lambda: live_room_sync_service,
-    )
-    monkeypatch.setattr(
-        lifecycle,
-        "get_follow_sync_service",
-        lambda: follow_sync_service,
-    )
     monkeypatch.setattr(lifecycle.time, "time", lambda: 123)
     monkeypatch.setattr(lifecycle, "setup_scheduler", fake_setup_scheduler)
 
-    await lifecycle.startup()
+    await lifecycle.startup(
+        Config(),
+        data_manager,  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        auth_service,  # type: ignore[arg-type]
+        follow_sync_service,  # type: ignore[arg-type]
+        live_room_sync_service,  # type: ignore[arg-type]
+        CardRenderer("#D3EDFA"),
+    )
 
     assert calls == [
         "watermark:123",
@@ -127,7 +125,6 @@ async def test_bili_login_handler_activates_credential_for_private_ref(monkeypat
     from nonebot_plugin_bilidyn.bot import matcher
     from nonebot_plugin_bilidyn.bot.handlers import login
     from nonebot_plugin_bilidyn.bot.scene import SubscriptionContext
-    from nonebot_plugin_bilidyn.config import CheckConfig
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
 
     credential = CredentialData(sessdata="new-session")
@@ -192,7 +189,6 @@ async def test_bili_login_handler_activates_credential_for_private_ref(monkeypat
         await login.handle_login(
             SimpleNamespace(self_id="10000"),
             event,
-            CheckConfig(dynamic_mode="per_up"),
             qr_login_service,
             follow_sync_service,
             SimpleNamespace(),

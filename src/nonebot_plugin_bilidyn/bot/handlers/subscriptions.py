@@ -16,8 +16,8 @@ from ...core.profile import (
 from ...dependencies import (
     AuthServiceDep,
     BiliClientDep,
-    CheckConfigDep,
     DataManagerDep,
+    dynamic_mode,
 )
 from ...infra.auth import AuthService, is_login_invalid_error
 from ...infra.bili_client import BiliClient
@@ -120,7 +120,6 @@ async def handle_list(
 async def handle_sub(
     bot: Bot,
     event: Event,
-    check_config: CheckConfigDep,
     data_manager: DataManagerDep,
     bili_client: BiliClientDep,
     auth_service: AuthServiceDep,
@@ -139,7 +138,7 @@ async def handle_sub(
             bili_client,
         )
         if (
-            check_config.dynamic_mode == "follow_feed"
+            dynamic_mode == "follow_feed"
             and is_first_global_subscription
             and not data_manager.has_target_subscribers(uid.result)
         ):

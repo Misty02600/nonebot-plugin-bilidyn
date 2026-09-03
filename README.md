@@ -76,23 +76,23 @@
 
 | 配置项                             | 必填  |  默认值   | 说明                                                        |
 | :--------------------------------- | :---: | :-------: | :---------------------------------------------------------- |
-| `BILI_CHECK__DYNAMIC_MODE`         |  否   | `per_up`  | `per_up` 逐 UP 拉取；`follow_feed` 使用登录账号的聚合关注流 |
-| `BILI_CHECK__DYNAMIC_INTERVAL`     |  否   |   `30`    | 动态检测间隔，单位秒                                        |
-| `BILI_CHECK__LIVE_INTERVAL`        |  否   |   `30`    | 直播检测间隔，单位秒                                        |
-| `BILI_CHECK__LOW_SPEED_START`      |  否   |    `1`    | 低频时段起始小时                                            |
-| `BILI_CHECK__LOW_SPEED_END`        |  否   |    `9`    | 低频时段结束小时                                            |
-| `BILI_CHECK__LOW_SPEED_MULTIPLIER` |  否   |   `10`    | 低频时段检测倍率                                            |
-| `BILI_RENDER__THEME_COLOR`         |  否   | `#D3EDFA` | 卡片主题色，多个颜色之间使用分号分隔。                      |
-| `BILI_RENDER__FONT_FILE`           |  否   |     -     | 自定义卡片字体文件名或路径                                  |
+| `BILI_DYNAMIC_MODE`                |  否   | `per_up`  | `per_up` 逐 UP 拉取；`follow_feed` 使用登录账号的聚合关注流 |
+| `BILI_DYNAMIC_INTERVAL`            |  否   |   `30`    | 动态检测间隔，单位秒                                        |
+| `BILI_LIVE_INTERVAL`               |  否   |   `30`    | 直播检测间隔，单位秒                                        |
+| `BILI_LOW_SPEED_START`             |  否   |    `1`    | 低频时段起始小时                                            |
+| `BILI_LOW_SPEED_END`               |  否   |    `9`    | 低频时段结束小时                                            |
+| `BILI_LOW_SPEED_MULTIPLIER`        |  否   |   `10`    | 低频时段检测倍率                                            |
+| `BILI_THEME_COLOR`                 |  否   | `#D3EDFA` | 卡片主题色，多个颜色之间使用分号分隔。                      |
+| `BILI_FONT_FILE`                   |  否   |     -     | 自定义卡片字体文件名或路径                                  |
 
 `per_up` 逐个拉取 UP 动态，无需关注 UP，但关注数较多时会产生较多网络请求；`follow_feed` 自动关注订阅的 UP，换号、缺失时补齐关注，并从关注流筛选推送，在关注人数较多时请求消耗更少。
 
-`BILI_RENDER__FONT_FILE` 填写文件名时，从 localstore 插件配置目录下的 `fonts/` 读取；填写相对路径时，相对 Bot 运行目录读取；填写绝对路径则直接使用。
+`BILI_FONT_FILE` 填写文件名时，从 localstore 插件配置目录下的 `fonts/` 读取；填写相对路径时，相对 Bot 运行目录读取；填写绝对路径则直接使用。
 
 ```dotenv
-BILI_RENDER__FONT_FILE=LXGWZhenKaiGB-Regular.ttf
+BILI_FONT_FILE=LXGWZhenKaiGB-Regular.ttf
 # 或复用 Bot 目录中的已有字体
-BILI_RENDER__FONT_FILE=fonts/LXGWZhenKaiGB-Regular.ttf
+BILI_FONT_FILE=fonts/LXGWZhenKaiGB-Regular.ttf
 ```
 
 

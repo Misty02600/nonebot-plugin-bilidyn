@@ -1,25 +1,29 @@
-"""NoneBot 生命周期注册。"""
+"""NoneBot 启动流程。"""
 
 import time
 
-from nonebot import get_driver, logger
+from nonebot import logger
 
-from ..dependencies import (
-    get_auth_service,
-    get_check_config,
-    get_data_manager,
-    get_follow_sync_service,
-    get_live_room_sync_service,
-)
+from ..application.follow_sync import FollowSyncService
+from ..application.live_room_sync import LiveRoomSyncService
+from ..config import Config
+from ..infra.auth import AuthService
+from ..infra.bili_client import BiliClient
+from ..infra.data_manager import DataManager
+from ..render.messages import CardRenderer
 from .scheduler import setup_scheduler
 
-driver = get_driver()
 
-
-@driver.on_startup
-async def startup() -> None:
+async def startup(
+    config: Config,
+    data_manager: DataManager,
+    bili_client: BiliClient,
+    auth_service: AuthService,
+    follow_sync_service: FollowSyncService,
+    live_room_sync_service: LiveRoomSyncService,
+    card_renderer: CardRenderer,
+) -> None:
     """初始化动态水位和登录相关数据后注册定时任务。"""
-    data_manager = get_data_manager()
     plugin_started_ts = int(time.time())
     target_count = len(data_manager.get_all_targets())
     advanced_count = data_manager.advance_dynamic_watermarks(plugin_started_ts)
@@ -29,12 +33,18 @@ async def startup() -> None:
         f"advanced_count={advanced_count}, action=advance_startup_watermark"
     )
 
-    credential = await get_auth_service().ensure_credential_valid()
-    await get_live_room_sync_service().refresh_missing_live_room_ids(credential)
-    await get_follow_sync_service().sync_followed_targets(
+    credential = await auth_service.ensure_credential_valid()
+    await live_room_sync_service.refresh_missing_live_room_ids(credential)
+    await follow_sync_service.sync_followed_targets(
         credential,
-        dynamic_mode=get_check_config().dynamic_mode,
+        dynamic_mode=config.bili_dynamic_mode,
         trigger="startup",
     )
-    setup_scheduler()
+    setup_scheduler(
+        config,
+        data_manager,
+        bili_client,
+        auth_service,
+        card_renderer,
+    )
     logger.info("B站动态订阅插件已启动")

@@ -17,6 +17,7 @@ from ..application.dynamic_collection import (
     collect_followed_dynamic_pages,
     collect_user_dynamic_pages,
 )
+from ..config import Config
 from ..core.data_models import (
     SubscriptionRef,
     TargetState,
@@ -26,20 +27,10 @@ from ..core.profile import (
     apply_profile_updates,
     extract_profile_from_author,
 )
-from ..dependencies import (
-    get_auth_service,
-    get_bili_client,
-    get_check_config,
-    get_data_manager,
-)
 from ..infra.auth import AuthService, is_login_invalid_error
 from ..infra.bili_client import BiliClient
 from ..infra.data_manager import DataManager
-from ..render.messages import (
-    build_dynamic_push_message,
-    build_live_push_message,
-    format_live_close_message,
-)
+from ..render.messages import CardRenderer, format_live_close_message
 
 _LIVE_DYNAMIC_TYPES = frozenset(
     {
@@ -122,6 +113,7 @@ async def _process_dynamic_collection(
     targets: list[TargetState],
     collection: DynamicCollection,
     data_manager: DataManager,
+    card_renderer: CardRenderer,
     *,
     dynamic_mode: str,
 ) -> None:
@@ -159,7 +151,10 @@ async def _process_dynamic_collection(
 
         destinations = data_manager.get_destination_refs_by_target(uid)
         for item in sorted(push_items, key=_dynamic_pub_ts):
-            rendered_msg = await build_dynamic_push_message(item, target)
+            rendered_msg = await card_renderer.build_dynamic_push_message(
+                item,
+                target,
+            )
             await _send_to_destinations(
                 destinations,
                 rendered_msg,
@@ -174,6 +169,7 @@ async def _check_per_up_target(
     data_manager: DataManager,
     bili_client: BiliClient,
     auth_service: AuthService,
+    card_renderer: CardRenderer,
     *,
     dynamic_mode: str,
     source: str,
@@ -214,6 +210,7 @@ async def _check_per_up_target(
         [target],
         collection,
         data_manager,
+        card_renderer,
         dynamic_mode=dynamic_mode,
     )
     return True
@@ -226,6 +223,7 @@ async def _check_per_up_targets(
     data_manager: DataManager,
     bili_client: BiliClient,
     auth_service: AuthService,
+    card_renderer: CardRenderer,
     *,
     dynamic_mode: str,
     source: str,
@@ -238,6 +236,7 @@ async def _check_per_up_targets(
             data_manager,
             bili_client,
             auth_service,
+            card_renderer,
             dynamic_mode=dynamic_mode,
             source=source,
         )
@@ -255,6 +254,7 @@ async def _check_follow_feed_targets(
     data_manager: DataManager,
     bili_client: BiliClient,
     auth_service: AuthService,
+    card_renderer: CardRenderer,
 ) -> None:
     baselines = {target.uid: coerce_int(target.last_dynamic_ts) for target in targets}
     if credential is None:
@@ -296,6 +296,7 @@ async def _check_follow_feed_targets(
                 targets,
                 collection,
                 data_manager,
+                card_renderer,
                 dynamic_mode="follow_feed",
             )
             return
@@ -314,23 +315,27 @@ async def _check_follow_feed_targets(
         data_manager,
         bili_client,
         auth_service,
+        card_renderer,
         dynamic_mode="follow_feed",
         source="per_up_fallback",
     )
 
 
-async def check_dynamics() -> None:
+async def check_dynamics(
+    config: Config,
+    data_manager: DataManager,
+    bili_client: BiliClient,
+    auth_service: AuthService,
+    card_renderer: CardRenderer,
+) -> None:
     """按配置的来源检测所有订阅用户的新动态。"""
-    data_manager = get_data_manager()
-    bili_client = get_bili_client()
-    auth_service = get_auth_service()
     credential = auth_service.get_credential()
     targets = data_manager.get_all_targets()
     if not targets:
         return
 
     cycle_started_ts = int(time.time())
-    dynamic_mode = get_check_config().dynamic_mode
+    dynamic_mode = config.bili_dynamic_mode
     if dynamic_mode == "follow_feed":
         await _check_follow_feed_targets(
             targets,
@@ -339,6 +344,7 @@ async def check_dynamics() -> None:
             data_manager,
             bili_client,
             auth_service,
+            card_renderer,
         )
         return
 
@@ -349,6 +355,7 @@ async def check_dynamics() -> None:
         data_manager,
         bili_client,
         auth_service,
+        card_renderer,
         dynamic_mode="per_up",
         source="per_up",
     )
@@ -357,11 +364,13 @@ async def check_dynamics() -> None:
 # ============ 直播检测任务 ============
 
 
-async def check_lives() -> None:
+async def check_lives(
+    data_manager: DataManager,
+    bili_client: BiliClient,
+    auth_service: AuthService,
+    card_renderer: CardRenderer,
+) -> None:
     """检测订阅用户的直播状态"""
-    data_manager = get_data_manager()
-    bili_client = get_bili_client()
-    auth_service = get_auth_service()
     credential = auth_service.get_credential()
     targets = data_manager.get_all_targets()
     if not targets:
@@ -395,7 +404,7 @@ async def check_lives() -> None:
                 )
                 destinations = data_manager.get_destination_refs_by_target(target.uid)
 
-                rendered_msg = await build_live_push_message(
+                rendered_msg = await card_renderer.build_live_push_message(
                     target,
                     title,
                     target.live_room_id,

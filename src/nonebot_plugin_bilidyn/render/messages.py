@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from nonebot import logger
 from nonebot_plugin_alconna.uniseg import Image, UniMessage
 
@@ -117,44 +119,65 @@ def format_live_close_message(target_name: str, duration: str = "") -> str:
     return message
 
 
-async def build_dynamic_push_message(
-    item: dict,
-    target: TargetState | None,
-    fallback_name: str = "",
-) -> str | UniMessage:
-    """生成动态卡片消息，并在渲染失败时回退到文本。"""
-    target_name = (
-        item.get("modules", {}).get("module_author", {}).get("name", "")
-        or (target.name if target is not None else "")
-        or fallback_name
-    )
-    try:
-        image_bytes = await render_dynamic_card(item, target)
-        return (
-            UniMessage(Image(raw=image_bytes))
-            + "\n"
-            + _format_dynamic_push_message(item, target_name)
-        )
-    except Exception:
-        logger.debug("动态图片渲染失败，回退到文本", exc_info=True)
-        return format_dynamic_message(item, target_name, target)
+@dataclass(frozen=True, slots=True)
+class CardRenderer:
+    """使用启动配置构造动态与直播推送消息。"""
 
+    theme_color: str
+    font_uri: str | None = None
 
-async def build_live_push_message(
-    target: TargetState,
-    title: str,
-    room_id: int,
-    cover: str = "",
-    area_name: str = "",
-) -> str | UniMessage:
-    """生成直播卡片消息，并在渲染失败时回退到文本。"""
-    try:
-        image_bytes = await render_live_card(target, title, room_id, cover, area_name)
-        return (
-            UniMessage(Image(raw=image_bytes))
-            + "\n"
-            + f"{target.name}@直播\nhttps://live.bilibili.com/{room_id}"
+    async def build_dynamic_push_message(
+        self,
+        item: dict,
+        target: TargetState | None,
+        fallback_name: str = "",
+    ) -> str | UniMessage:
+        """生成动态卡片消息，并在渲染失败时回退到文本。"""
+        target_name = (
+            item.get("modules", {}).get("module_author", {}).get("name", "")
+            or (target.name if target is not None else "")
+            or fallback_name
         )
-    except Exception:
-        logger.debug("直播图片渲染失败，回退到文本", exc_info=True)
-        return _format_live_message(target, title, room_id)
+        try:
+            image_bytes = await render_dynamic_card(
+                item,
+                target,
+                theme_color=self.theme_color,
+                font_uri=self.font_uri,
+            )
+            return (
+                UniMessage(Image(raw=image_bytes))
+                + "\n"
+                + _format_dynamic_push_message(item, target_name)
+            )
+        except Exception:
+            logger.debug("动态图片渲染失败，回退到文本", exc_info=True)
+            return format_dynamic_message(item, target_name, target)
+
+    async def build_live_push_message(
+        self,
+        target: TargetState,
+        title: str,
+        room_id: int,
+        cover: str = "",
+        area_name: str = "",
+    ) -> str | UniMessage:
+        """生成直播卡片消息，并在渲染失败时回退到文本。"""
+        try:
+            image_bytes = await render_live_card(
+                target,
+                title,
+                room_id,
+                cover,
+                area_name,
+                theme_color=self.theme_color,
+                font_uri=self.font_uri,
+            )
+            return (
+                UniMessage(Image(raw=image_bytes))
+                + "\n"
+                + f"{target.name}@直播\nhttps://live.bilibili.com/{room_id}"
+            )
+        except Exception:
+            logger.debug("直播图片渲染失败，回退到文本", exc_info=True)
+            return _format_live_message(target, title, room_id)

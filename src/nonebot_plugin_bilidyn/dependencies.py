@@ -9,11 +9,12 @@ from nonebot.params import Depends
 
 from .application.follow_sync import FollowSyncService
 from .application.live_room_sync import LiveRoomSyncService
-from .config import CheckConfig, Config, RenderConfig
+from .config import Config, DynamicMode
 from .infra.auth import AuthService
 from .infra.bili_client import BiliClient
 from .infra.data_manager import DataManager
 from .infra.qr_login import QrLoginService
+from .render.messages import CardRenderer
 
 _SUPPORTED_FONT_SUFFIXES = {".otf", ".ttf", ".woff", ".woff2"}
 
@@ -51,6 +52,7 @@ def _resolve_render_font_uri(font_file: str | None) -> str | None:
 
 
 _plugin_config = get_plugin_config(Config)
+dynamic_mode: DynamicMode = _plugin_config.bili_dynamic_mode
 _data_manager = DataManager(store.get_data_dir("nonebot_plugin_bilidyn"))
 _bili_client = BiliClient()
 _auth_service = AuthService(_data_manager, _bili_client)
@@ -61,19 +63,18 @@ _follow_sync_service = FollowSyncService(
     _auth_service,
 )
 _live_room_sync_service = LiveRoomSyncService(_data_manager, _bili_client)
-_render_font_uri = _resolve_render_font_uri(_plugin_config.bili_render.font_file)
+_card_renderer = CardRenderer(
+    theme_color=_plugin_config.bili_theme_color,
+    font_uri=_resolve_render_font_uri(_plugin_config.bili_font_file),
+)
 
 
-def get_check_config() -> CheckConfig:
-    return _plugin_config.bili_check
+def get_check_config() -> Config:
+    return _plugin_config
 
 
-def get_render_config() -> RenderConfig:
-    return _plugin_config.bili_render
-
-
-def get_render_font_uri() -> str | None:
-    return _render_font_uri
+def get_card_renderer() -> CardRenderer:
+    return _card_renderer
 
 
 def get_data_manager() -> DataManager:
@@ -100,7 +101,7 @@ def get_live_room_sync_service() -> LiveRoomSyncService:
     return _live_room_sync_service
 
 
-CheckConfigDep = Annotated[CheckConfig, Depends(get_check_config)]
+CardRendererDep = Annotated[CardRenderer, Depends(get_card_renderer)]
 DataManagerDep = Annotated[DataManager, Depends(get_data_manager)]
 BiliClientDep = Annotated[BiliClient, Depends(get_bili_client)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]

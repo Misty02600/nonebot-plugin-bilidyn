@@ -65,10 +65,10 @@ async def test_renderers_pass_custom_font_to_templates(monkeypatch):
     from nonebot_plugin_bilidyn import render
     from nonebot_plugin_bilidyn.core.data_models import TargetState
 
-    async def fake_build_card(*_args):
+    async def fake_build_card(*_args, **_kwargs):
         return "dynamic-card"
 
-    async def fake_build_live_card(*_args):
+    async def fake_build_live_card(*_args, **_kwargs):
         return "live-card"
 
     calls: list[dict[str, object]] = []
@@ -81,10 +81,18 @@ async def test_renderers_pass_custom_font_to_templates(monkeypatch):
     monkeypatch.setattr(render, "_build_card", fake_build_card)
     monkeypatch.setattr(render, "_build_live_card", fake_build_live_card)
     monkeypatch.setattr(render, "template_to_pic", fake_template_to_pic)
-    monkeypatch.setattr(render, "get_render_font_uri", lambda: font_uri)
-
-    await render.render_dynamic_card({})
-    await render.render_live_card(TargetState(uid=1, name="UP"), "直播", 1)
+    await render.render_dynamic_card(
+        {},
+        theme_color="#D3EDFA",
+        font_uri=font_uri,
+    )
+    await render.render_live_card(
+        TargetState(uid=1, name="UP"),
+        "直播",
+        1,
+        theme_color="#D3EDFA",
+        font_uri=font_uri,
+    )
 
     assert [call["templates"] for call in calls] == [
         {"card": "dynamic-card", "font_uri": font_uri},
