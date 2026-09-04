@@ -125,16 +125,6 @@ def extract_profile_from_author(author: Mapping[str, Any]) -> ProfileDetails:
     )
 
 
-def apply_profile_updates(target: TargetState, profile: ProfileDetails) -> None:
-    """将资料字段更新到目标状态对象。
-
-    Args:
-        target: 目标状态对象。
-        profile: 新资料字段。
-    """
-    profile.apply_to_target(target)
-
-
 def format_profile_summary(target: TargetState) -> str:
     """格式化当前目标的资料摘要。
 

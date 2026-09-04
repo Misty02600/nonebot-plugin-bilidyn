@@ -23,10 +23,7 @@ from ..core.data_models import (
     TargetState,
     coerce_int,
 )
-from ..core.profile import (
-    apply_profile_updates,
-    extract_profile_from_author,
-)
+from ..core.profile import extract_profile_from_author
 from ..infra.auth import AuthService, is_login_invalid_error
 from ..infra.bili_client import BiliClient
 from ..infra.data_manager import DataManager
@@ -140,7 +137,6 @@ async def _process_dynamic_collection(
         if latest_item is not None:
             author = latest_item.get("modules", {}).get("module_author", {})
             profile = extract_profile_from_author(author)
-            apply_profile_updates(target, profile)
             data_manager.apply_target_profile(uid, profile)
 
         push_items = [
@@ -392,15 +388,20 @@ async def check_lives(
             title = room_info.get("title", "")
             cover = room_info.get("cover", "")
             area_name = room_info.get("area_name", "")
+            remote_live_start_ts = coerce_int(room_info.get("live_start_time"))
 
             was_living = target.is_living
             is_living = live_status == 1
+            is_new_live = is_living and (
+                not was_living
+                or remote_live_start_ts > coerce_int(target.live_start_ts)
+            )
 
-            if is_living and not was_living:
+            if is_new_live:
                 data_manager.update_target(
                     target.uid,
                     is_living=True,
-                    live_start_ts=int(time.time()),
+                    live_start_ts=remote_live_start_ts or int(time.time()),
                 )
                 destinations = data_manager.get_destination_refs_by_target(target.uid)
 

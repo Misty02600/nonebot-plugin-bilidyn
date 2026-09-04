@@ -58,17 +58,13 @@ class AuthService:
                 self._logger.warning(f"{message}，但尚无成功登录场景，无法发送提醒")
                 return False
             await UniMessage(message).send(target=ref_to_target(notice_ref))
-            self._logger.warning(
-                f"{message}，已提醒登录场景 {encode_ref(notice_ref)}"
-            )
+            self._logger.warning(f"{message}，已提醒登录场景 {encode_ref(notice_ref)}")
             return True
         except (ActionFailed, SerializeFailed) as exc:
             self._logger.warning(f"{message}，但登录场景当前不可达: {exc!r}")
             return False
         except Exception:
-            self._logger.exception(
-                "检测到 B 站登录失效，但向登录场景发送提醒失败"
-            )
+            self._logger.exception("检测到 B 站登录失效，但向登录场景发送提醒失败")
             return False
 
     def reset_login_invalid_notify_state(self) -> None:
@@ -143,9 +139,7 @@ class AuthService:
             except Exception as exc:
                 if is_login_invalid_error(exc):
                     await self.notify_login_invalid_once()
-                    self._logger.warning(
-                        "刷新 B 站凭据时发现登录已失效，请重新登录"
-                    )
+                    self._logger.warning("刷新 B 站凭据时发现登录已失效，请重新登录")
                 else:
                     self._logger.exception("刷新 B 站凭据失败，请重新登录")
                 return None
@@ -155,9 +149,7 @@ class AuthService:
         try:
             self_info = await self._bili_client.get_self_info(credential)
             uid = self_info.get("mid")
-            self._logger.info(
-                f"B 站凭据可用，当前账号 UID: {uid}，来源: {source}"
-            )
+            self._logger.info(f"B 站凭据可用，当前账号 UID: {uid}，来源: {source}")
         except Exception as exc:
             if is_login_invalid_error(exc):
                 await self.notify_login_invalid_once()

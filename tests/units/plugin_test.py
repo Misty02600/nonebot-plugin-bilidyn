@@ -1602,7 +1602,9 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
 
     assert len(messages) == 2
     assert len(debug_logs) == 2
-    assert all("RuntimeError('render unavailable in test')" in log for log in debug_logs)
+    assert all(
+        "RuntimeError('render unavailable in test')" in log for log in debug_logs
+    )
     text0 = str(messages[0])
     text1 = str(messages[1])
     assert "测试UP" in text0
@@ -1699,7 +1701,7 @@ async def test_build_live_push_message_uses_one_msg_style(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
-    """测试订阅初始化复用直播间信息，并为空动态建立订阅时间基线。"""
+    """测试订阅初始化复用直播间信息，并直接使用订阅时间基线。"""
     from nonebot_plugin_bilidyn.bot.handlers.subscriptions import _fetch_target_state
 
     monkeypatch.setattr(
@@ -1714,16 +1716,24 @@ async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
             "live_room": {"roomid": "3659965"},
         }
 
+    dynamic_fetch_count = 0
+
     async def fake_get_user_dynamics_new(
         uid: int,
         credential,
         *,
         offset: str = "",
     ):
+        nonlocal dynamic_fetch_count
+        dynamic_fetch_count += 1
         assert uid == 12345
         assert credential == "credential"
         assert offset == ""
-        return {"items": []}
+        return {
+            "items": [
+                {"modules": {"module_author": {"pub_ts": 999}}},
+            ]
+        }
 
     auth_service = SimpleNamespace(get_credential=lambda: "credential")
     bili_client = SimpleNamespace(
@@ -1740,6 +1750,7 @@ async def test_fetch_target_state_uses_live_room_from_user_info(monkeypatch):
     assert target.name == "测试UP"
     assert target.live_room_id == 3659965
     assert target.last_dynamic_ts == 123
+    assert dynamic_fetch_count == 0
 
 
 @pytest.mark.asyncio

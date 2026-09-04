@@ -7,7 +7,7 @@ from nonebot.adapters import Bot, Event
 from nonebot_plugin_alconna import Query
 from nonebot_plugin_uninfo import Session, UniSession
 
-from ...core.data_models import TargetState, coerce_int
+from ...core.data_models import TargetState
 from ...core.profile import (
     extract_live_room_id_from_user_info,
     extract_profile_from_user_info,
@@ -50,26 +50,11 @@ async def _fetch_target_state(
     profile = extract_profile_from_user_info(info)
     live_room_id = extract_live_room_id_from_user_info(info)
 
-    last_dynamic_ts = subscribed_ts
-    try:
-        dynamics = await bili_client.get_user_dynamics_new(uid, credential, offset="")
-        items = dynamics.get("items", []) if dynamics else []
-        if items:
-            fetched_dynamic_ts = coerce_int(
-                items[0].get("modules", {}).get("module_author", {}).get("pub_ts", 0)
-            )
-            if fetched_dynamic_ts > 0:
-                last_dynamic_ts = fetched_dynamic_ts
-    except Exception as exc:
-        if is_login_invalid_error(exc):
-            raise
-        logger.exception("初始化动态时间戳失败")
-
     return profile.to_target_state(
         uid=uid,
         fallback_name=str(info.get("name") or uid),
         live_room_id=live_room_id,
-        last_dynamic_ts=last_dynamic_ts,
+        last_dynamic_ts=subscribed_ts,
     )
 
 

@@ -45,9 +45,7 @@ class LiveRoomSyncService:
                 info = await self._bili_client.get_user_info(target.uid, credential)
                 live_room_id = extract_live_room_id_from_user_info(info)
                 if live_room_id is None:
-                    self._logger.debug(
-                        f"{target.name}({target.uid}) 没有可用的直播间"
-                    )
+                    self._logger.debug(f"{target.name}({target.uid}) 没有可用的直播间")
                 else:
                     self._data_manager.update_target(
                         target.uid,
