@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from nonebot import logger
 from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message, PrivateMessageEvent
 from nonebot.adapters.onebot.v11.event import Sender
 
@@ -105,7 +106,7 @@ async def test_startup_runs_credential_check_before_scheduler(monkeypatch):
         auth_service,  # type: ignore[arg-type]
         follow_sync_service,  # type: ignore[arg-type]
         live_room_sync_service,  # type: ignore[arg-type]
-        CardRenderer("#D3EDFA"),
+        CardRenderer("#D3EDFA", logger=logger),
     )
 
     assert calls == [

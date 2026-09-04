@@ -7,7 +7,6 @@ import hashlib
 from pathlib import Path
 
 import httpx
-from nonebot import logger
 
 _DOWNLOAD_TIMEOUT = 15.0
 
@@ -37,7 +36,6 @@ async def download_image(url: str, cache_dir: Path) -> Path | None:
             await asyncio.to_thread(cached.write_bytes, resp.content)
             return cached
     except Exception:
-        logger.debug(f"下载图片失败: {normalized_url}")
         return None
 
 

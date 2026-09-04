@@ -1,5 +1,7 @@
 def test_runtime_dependencies_are_shared_instances():
     """测试 composition root 为各入口提供同一组运行时服务。"""
+    from nonebot import logger
+
     from nonebot_plugin_bilidyn.bot.dependencies import (
         dynamic_mode,
         get_auth_service,
@@ -34,3 +36,4 @@ def test_runtime_dependencies_are_shared_instances():
     assert get_card_renderer() is get_card_renderer()
     assert dynamic_mode == get_check_config().bili_dynamic_mode
     assert get_card_renderer().theme_color == get_check_config().bili_theme_color
+    assert get_card_renderer().logger is logger

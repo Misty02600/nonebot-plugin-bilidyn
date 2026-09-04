@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from nonebot import logger
 from nonebot_plugin_alconna.uniseg import Image, UniMessage
 
 from ..core.data_models import TargetState
 from ..core.profile import format_profile_summary
 from . import render_dynamic_card, render_live_card
+
+if TYPE_CHECKING:
+    from loguru import Logger
 
 _DYNAMIC_TYPE_TEXT: dict[str, str] = {
     "DYNAMIC_TYPE_WORD": "动态",
@@ -125,6 +128,7 @@ class CardRenderer:
 
     theme_color: str
     font_uri: str | None = None
+    logger: Logger = field(kw_only=True, repr=False, compare=False)
 
     async def build_dynamic_push_message(
         self,
@@ -150,8 +154,8 @@ class CardRenderer:
                 + "\n"
                 + _format_dynamic_push_message(item, target_name)
             )
-        except Exception:
-            logger.debug("动态图片渲染失败，回退到文本", exc_info=True)
+        except Exception as exc:
+            self.logger.debug(f"动态图片渲染失败，回退到文本: {exc!r}")
             return format_dynamic_message(item, target_name, target)
 
     async def build_live_push_message(
@@ -178,6 +182,6 @@ class CardRenderer:
                 + "\n"
                 + f"{target.name}@直播\nhttps://live.bilibili.com/{room_id}"
             )
-        except Exception:
-            logger.debug("直播图片渲染失败，回退到文本", exc_info=True)
+        except Exception as exc:
+            self.logger.debug(f"直播图片渲染失败，回退到文本: {exc!r}")
             return _format_live_message(target, title, room_id)

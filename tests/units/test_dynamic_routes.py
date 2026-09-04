@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from nonebot import logger
 from pydantic import ValidationError
 
 
@@ -122,6 +123,7 @@ async def test_qr_login_syncs_targets_before_persisting_credential(monkeypatch):
                 ("reset", "notify_state")
             )
         ),  # type: ignore[arg-type]
+        logger=logger,
     )
     monkeypatch.setattr(service, "sync_followed_targets", fake_sync)
 
@@ -424,9 +426,9 @@ async def test_follow_feed_lifecycle_is_follow_only(monkeypatch, case: str):
             SimpleNamespace(get_all_targets=lambda: targets),  # type: ignore[arg-type]
             SimpleNamespace(ensure_user_followed=fake_ensure),  # type: ignore[arg-type]
             SimpleNamespace(),  # type: ignore[arg-type]
+            logger=SimpleNamespace(warning=warnings.append),  # type: ignore[arg-type]
         )
         monkeypatch.setattr(follow_sync.asyncio, "sleep", no_sleep)
-        monkeypatch.setattr(follow_sync.logger, "warning", warnings.append)
 
         result = await service.sync_followed_targets(
             "credential",

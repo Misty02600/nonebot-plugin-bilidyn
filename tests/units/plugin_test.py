@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from nonebot import logger
 from nonebug import App
 
 
@@ -223,6 +224,7 @@ def test_load_credential_data_returns_none_without_stored_login():
     service = AuthService(
         SimpleNamespace(get_credential_data=lambda: CredentialData()),  # type: ignore[arg-type]
         SimpleNamespace(),  # type: ignore[arg-type]
+        logger=logger,
     )
 
     credential, source = service.load_credential_data()
@@ -232,25 +234,19 @@ def test_load_credential_data_returns_none_without_stored_login():
 
 
 @pytest.mark.asyncio
-async def test_ensure_credential_valid_warns_without_stored_login(monkeypatch):
+async def test_ensure_credential_valid_warns_without_stored_login():
     """测试未登录是可恢复状态，不会记录 error。"""
     from nonebot_plugin_bilidyn.core.data_models import CredentialData
     from nonebot_plugin_bilidyn.infra.auth import AuthService
 
     warnings: list[str] = []
     errors: list[str] = []
+    test_logger = SimpleNamespace(warning=warnings.append, error=errors.append)
 
     service = AuthService(
         SimpleNamespace(get_credential_data=lambda: CredentialData()),  # type: ignore[arg-type]
         SimpleNamespace(),  # type: ignore[arg-type]
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.logger.warning",
-        lambda message: warnings.append(message),
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.logger.error",
-        lambda message: errors.append(message),
+        logger=test_logger,  # type: ignore[arg-type]
     )
 
     result = await service.ensure_credential_valid()
@@ -278,6 +274,7 @@ async def test_notify_login_invalid_once_uses_last_login_ref(monkeypatch):
     service = AuthService(
         SimpleNamespace(get_login_notice_ref=lambda: notice_ref),  # type: ignore[arg-type]
         SimpleNamespace(),  # type: ignore[arg-type]
+        logger=logger,
     )
     monkeypatch.setattr(
         auth, "ref_to_target", lambda ref: target if ref == notice_ref else None
@@ -329,6 +326,7 @@ async def test_public_live_success_does_not_reset_login_invalid_notice(monkeypat
     auth_service = AuthService(
         data_manager,  # type: ignore[arg-type]
         bili_client,  # type: ignore[arg-type]
+        logger=logger,
     )
     monkeypatch.setattr(auth_service, "get_credential", lambda: "expired-credential")
     monkeypatch.setattr(auth, "ref_to_target", lambda ref: target)
@@ -360,6 +358,7 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
     notifications: list[str] = []
     warnings: list[str] = []
     errors: list[str] = []
+    test_logger = SimpleNamespace(warning=warnings.append, error=errors.append)
 
     credential = object()
 
@@ -380,16 +379,9 @@ async def test_ensure_credential_valid_notifies_when_refresh_unavailable(monkeyp
             check_credential_valid=fake_check_valid,
             check_credential_refresh=fake_check_refresh,
         ),  # type: ignore[arg-type]
+        logger=test_logger,  # type: ignore[arg-type]
     )
     monkeypatch.setattr(service, "notify_login_invalid_once", fake_notify)
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.logger.warning",
-        lambda message: warnings.append(message),
-    )
-    monkeypatch.setattr(
-        "nonebot_plugin_bilidyn.infra.auth.logger.error",
-        lambda message: errors.append(message),
-    )
 
     result = await service.ensure_credential_valid()
 
@@ -1136,6 +1128,7 @@ async def test_refresh_missing_live_room_ids_backfills_missing_ids(monkeypatch):
             update_target=fake_update_target,
         ),  # type: ignore[arg-type]
         SimpleNamespace(get_user_info=fake_get_user_info),  # type: ignore[arg-type]
+        logger=logger,
     )
     monkeypatch.setattr(
         "nonebot_plugin_bilidyn.application.live_room_sync.asyncio.sleep",
@@ -1586,6 +1579,7 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
     data_manager = SimpleNamespace(get_target=lambda uid: None)
     bili_client = SimpleNamespace(get_user_dynamics_new=fake_get_user_dynamics_new)
     auth_service = SimpleNamespace(get_credential=lambda: "credential")
+    debug_logs: list[str] = []
 
     async def fake_render(*_args, **_kwargs):
         raise RuntimeError("render unavailable in test")
@@ -1599,11 +1593,16 @@ async def test_fetch_latest_dynamic_messages(monkeypatch):
         data_manager,  # type: ignore[arg-type]
         bili_client,  # type: ignore[arg-type]
         auth_service,  # type: ignore[arg-type]
-        CardRenderer("#D3EDFA"),
+        CardRenderer(
+            "#D3EDFA",
+            logger=SimpleNamespace(debug=debug_logs.append),  # type: ignore[arg-type]
+        ),
         3,
     )
 
     assert len(messages) == 2
+    assert len(debug_logs) == 2
+    assert all("RuntimeError('render unavailable in test')" in log for log in debug_logs)
     text0 = str(messages[0])
     text1 = str(messages[1])
     assert "测试UP" in text0
@@ -1661,7 +1660,7 @@ async def test_fetch_latest_dynamic_messages_uses_one_msg_style(monkeypatch):
         data_manager,  # type: ignore[arg-type]
         bili_client,  # type: ignore[arg-type]
         auth_service,  # type: ignore[arg-type]
-        CardRenderer("#D3EDFA"),
+        CardRenderer("#D3EDFA", logger=logger),
         1,
     )
 
@@ -1684,7 +1683,7 @@ async def test_build_live_push_message_uses_one_msg_style(monkeypatch):
         "nonebot_plugin_bilidyn.render.messages.render_live_card", fake_render
     )
 
-    message = await CardRenderer("#D3EDFA").build_live_push_message(
+    message = await CardRenderer("#D3EDFA", logger=logger).build_live_push_message(
         TargetState(uid=1, name="测试UP", live_room_id=5082),
         "今晚十点开播",
         5082,

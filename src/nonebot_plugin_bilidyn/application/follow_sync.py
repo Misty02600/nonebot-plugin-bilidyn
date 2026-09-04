@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from bilibili_api import Credential
-from nonebot import logger
 from nonebot_plugin_uniref import UserRef
 
 from ..config import DynamicMode
@@ -14,6 +13,9 @@ from ..core.data_models import CredentialData
 from ..infra.auth import AuthService, is_login_invalid_error
 from ..infra.bili_client import BiliClient
 from ..infra.data_manager import DataManager
+
+if TYPE_CHECKING:
+    from loguru import Logger
 
 FollowSyncTrigger = Literal["startup", "qr_login"]
 
@@ -26,10 +28,13 @@ class FollowSyncService:
         data_manager: DataManager,
         bili_client: BiliClient,
         auth_service: AuthService,
+        *,
+        logger: Logger,
     ) -> None:
         self._data_manager = data_manager
         self._bili_client = bili_client
         self._auth_service = auth_service
+        self._logger = logger
 
     async def sync_followed_targets(
         self,
@@ -53,7 +58,7 @@ class FollowSyncService:
         if not targets:
             return
         if credential is None:
-            logger.warning(
+            self._logger.warning(
                 f"{trigger_label}关注同步缺少有效凭据，跳过补关注: "
                 "dynamic_mode=follow_feed, "
                 f"trigger={trigger}, "
@@ -69,21 +74,21 @@ class FollowSyncService:
                     credential,
                 )
                 if followed:
-                    logger.info(
+                    self._logger.info(
                         f"{trigger_label}关注同步已关注 {target.name}({target.uid}): "
                         f"dynamic_mode=follow_feed, trigger={trigger}, "
                         f"uid={target.uid}, action=follow"
                     )
             except Exception as exc:
                 if is_login_invalid_error(exc):
-                    logger.warning(
+                    self._logger.warning(
                         f"{trigger_label}关注同步发现 B 站登录已失效，停止补关注: "
                         f"dynamic_mode=follow_feed, trigger={trigger}, "
                         f"uid={target.uid}, "
                         "stop_reason=login_invalid, action=stop_follow_sync"
                     )
                     break
-                logger.warning(
+                self._logger.warning(
                     f"{trigger_label}关注同步失败，{target.name}({target.uid}) "
                     "仍使用关注流: "
                     f"dynamic_mode=follow_feed, trigger={trigger}, uid={target.uid}, "

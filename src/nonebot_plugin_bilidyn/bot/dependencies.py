@@ -32,10 +32,7 @@ def _resolve_render_font_uri(font_file: str | None) -> str | None:
         font_path = Path.cwd() / configured_path
 
     if font_path.suffix.lower() not in _SUPPORTED_FONT_SUFFIXES:
-        logger.warning(
-            "配置的字体文件格式不受支持：{}，将使用默认字体",
-            font_path,
-        )
+        logger.warning(f"配置的字体文件格式不受支持：{font_path}，将使用默认字体")
         return None
 
     try:
@@ -45,7 +42,7 @@ def _resolve_render_font_uri(font_file: str | None) -> str | None:
         with font_path.open("rb") as file:
             file.read(1)
     except OSError:
-        logger.warning("配置的字体文件不可用：{}，将使用默认字体", font_path)
+        logger.warning(f"配置的字体文件不可用：{font_path}，将使用默认字体")
         return None
 
     return font_path.as_uri()
@@ -55,17 +52,23 @@ _plugin_config = get_plugin_config(Config)
 dynamic_mode: DynamicMode = _plugin_config.bili_dynamic_mode
 _data_manager = DataManager(store.get_data_dir("nonebot_plugin_bilidyn"))
 _bili_client = BiliClient()
-_auth_service = AuthService(_data_manager, _bili_client)
+_auth_service = AuthService(_data_manager, _bili_client, logger=logger)
 _qr_login_service = QrLoginService(_bili_client)
 _follow_sync_service = FollowSyncService(
     _data_manager,
     _bili_client,
     _auth_service,
+    logger=logger,
 )
-_live_room_sync_service = LiveRoomSyncService(_data_manager, _bili_client)
+_live_room_sync_service = LiveRoomSyncService(
+    _data_manager,
+    _bili_client,
+    logger=logger,
+)
 _card_renderer = CardRenderer(
     theme_color=_plugin_config.bili_theme_color,
     font_uri=_resolve_render_font_uri(_plugin_config.bili_font_file),
+    logger=logger,
 )
 
 
