@@ -19,6 +19,7 @@ dependencies = [
   "nonebot-plugin-uninfo>=0.7.0,<1.0.0",
   "nonebot2>=2.4.2,<3.0.0",
   "httpx",
+  "qrcode>=7.4",
   "rapidfuzz>=3.14.3,<4.0.0",
 ]
 

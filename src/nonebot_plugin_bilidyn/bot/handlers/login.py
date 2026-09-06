@@ -2,14 +2,15 @@
 
 import asyncio
 
+from nonebot import logger
 from nonebot.adapters import Bot, Event
 from nonebot_plugin_alconna.uniseg import UniMessage
 from nonebot_plugin_uninfo import Session, UniSession
 from nonebot_plugin_uniref import UserRef
 
 from ...core.data_models import CredentialData
-from ...infra.bili_client import QrCodeLoginEvents
 from ...infra.qr_login import QrLoginInProgressError, QrLoginService
+from ...infra.qr_login_client import QrCodeLoginEvents, QrLoginError
 from ..dependencies import (
     FollowSyncServiceDep,
     QrLoginServiceDep,
@@ -41,6 +42,9 @@ async def _wait_for_qr_login_result(
                 await asyncio.sleep(_LOGIN_POLL_INTERVAL_SECONDS)
     except TimeoutError:
         return "登录失败 二维码已过期", None
+    except QrLoginError as exc:
+        logger.warning(f"二维码登录失败: {exc}")
+        return f"登录失败 {exc}", None
 
 
 @bili_login_cmd.handle()
@@ -63,6 +67,9 @@ async def handle_login(
         image = await qr_login_service.start()
     except QrLoginInProgressError:
         await bili_login_cmd.finish("已有二维码登录正在进行，请稍后再试")
+    except QrLoginError as exc:
+        logger.warning(f"二维码生成失败: {exc}")
+        await bili_login_cmd.finish(f"登录失败 {exc}")
 
     try:
         await (

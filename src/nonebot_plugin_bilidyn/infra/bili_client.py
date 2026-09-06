@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from bilibili_api import Credential, login_v2
+from bilibili_api import Credential
 from bilibili_api import dynamic as bili_dynamic
 from bilibili_api import live as bili_live
 from bilibili_api import user as bili_user
 
 from ..core.data_models import CredentialData, coerce_int
-
-QrCodeLoginEvents = login_v2.QrCodeLoginEvents
+from .qr_login_client import QrCodeLoginClient
 
 
 def _build_credential(data: CredentialData) -> Credential:
@@ -32,25 +31,6 @@ def _dump_credential_data(credential: Credential) -> CredentialData:
         dedeuserid=credential.dedeuserid or "",
         ac_time_value=credential.ac_time_value or "",
     )
-
-
-class QrCodeLoginClient:
-    """对 bilibili_api 二维码登录流程的轻量封装。"""
-
-    def __init__(self) -> None:
-        self._client = login_v2.QrCodeLogin()
-
-    async def generate_qrcode(self) -> None:
-        await self._client.generate_qrcode()
-
-    def get_qrcode_picture_bytes(self) -> bytes:
-        return self._client.get_qrcode_picture().content
-
-    async def check_state(self) -> login_v2.QrCodeLoginEvents:
-        return await self._client.check_state()
-
-    def get_credential_data(self) -> CredentialData:
-        return _dump_credential_data(self._client.get_credential())
 
 
 class BiliClient:

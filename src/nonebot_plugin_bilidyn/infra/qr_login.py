@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from ..core.data_models import CredentialData
-from .bili_client import BiliClient, QrCodeLoginClient, QrCodeLoginEvents
+from .bili_client import BiliClient
+from .qr_login_client import QrCodeLoginClient, QrCodeLoginEvents
 
 
 class QrLoginInProgressError(RuntimeError):
