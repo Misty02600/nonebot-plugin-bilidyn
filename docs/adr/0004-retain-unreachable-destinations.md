@@ -37,7 +37,7 @@
 - 命令树位于 [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)，不再声明 `clear` 子命令。
 - 处理器注册位于 [`bot/handlers/__init__.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/__init__.py)，不再加载清理处理器。
 - 持久化层位于 [`infra/data_manager.py`](../../src/nonebot_plugin_bilidyn/infra/data_manager.py)，只保留正常订阅和退订所需的归属操作。
-- [`tests/units/plugin_test.py`](../../tests/units/plugin_test.py) 继续覆盖发送失败只记录日志、不删除配置的行为。
+- [`tests/test_polling.py`](../../tests/test_polling.py) 继续覆盖发送失败只记录日志、不删除配置的行为。
 
 ## 相关文档
 
