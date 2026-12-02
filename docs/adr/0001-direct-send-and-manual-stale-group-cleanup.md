@@ -45,9 +45,9 @@
 
 - 实施情况：已落实。
 - 提交：`0e491bcb6252d750dc940297c9ab18de43445504`（2026-04-13）。
-- 自动推送实现：[`bot/polling.py`](../../src/nonebot_plugin_bilidyn/bot/polling.py) 中的 `check_dynamics`、`check_lives` 和 `_send_to_groups`。
+- 自动推送实现：[`bot/tasks.py`](../../src/nonebot_plugin_bilidyn/bot/tasks.py) 中的 `push_dynamic_updates`、`push_live_updates` 和 `_send_to_destinations`。
 - 当时的人工治理实现位于 `bot/group_cleanup.py` 和 `bot/handlers/cleanup.py`，后由 ADR-0004 移除。
-- 验证证据：[`tests/test_polling.py`](../../tests/test_polling.py) 中的直接发送与发送失败日志测试；当时的群场景扫描测试后随人工治理实现一并移除。
+- 验证证据：[`tests/test_tasks.py`](../../tests/test_tasks.py) 中的轮询投递与不可达目标测试；当时的群场景扫描测试后随人工治理实现一并移除。
 
 ## 相关文档
 

@@ -61,12 +61,6 @@ class CardAuthor:
         return None
 
     @property
-    def nameplate_uri(self) -> str | None:
-        if self.nameplate_path and self.nameplate_path.exists():
-            return self.nameplate_path.as_uri()
-        return None
-
-    @property
     def icon_badge_uri(self) -> str | None:
         if self.icon_badge_path and self.icon_badge_path.exists():
             return self.icon_badge_path.as_uri()
@@ -77,10 +71,6 @@ class CardAuthor:
         if self.decorate_card_path and self.decorate_card_path.exists():
             return self.decorate_card_path.as_uri()
         return None
-
-    @property
-    def has_pendant(self) -> bool:
-        return self.pendant_path_uri is not None
 
     @property
     def use_compact_decorate(self) -> bool:
@@ -101,35 +91,6 @@ class CardAuthor:
     @property
     def decorate_fan_color_css(self) -> str:
         return self.decorate_fan_color or "#ffffff"
-
-    @property
-    def medal_color(self) -> str:
-        """根据粉丝牌等级返回主题色。"""
-        if self.fans_medal_level is None:
-            return "#9cc250"
-        level = self.fans_medal_level
-        if level <= 4:
-            return "#9cc250"
-        if level <= 8:
-            return "#5896de"
-        if level <= 12:
-            return "#a068f1"
-        if level <= 16:
-            return "#f09235"
-        if level <= 20:
-            return "#e22b2b"
-        return "#a068f1"
-
-
-@dataclass(slots=True)
-class CardImage:
-    """卡片图片。"""
-
-    path: Path
-
-    @property
-    def path_uri(self) -> str:
-        return self.path.as_uri()
 
 
 @dataclass(slots=True)
@@ -162,7 +123,7 @@ class CardBlock:
     cover_path: Path | None = None
     background_path: Path | None = None
     icon_path: Path | None = None
-    images: list[CardImage] = field(default_factory=list)
+    image_paths: list[Path] = field(default_factory=list)
     nodes: list[CardRichNode] = field(default_factory=list)
     nested_card: DynamicCard | None = None
     duration_text: str = ""
@@ -208,7 +169,7 @@ class DynamicCard:
     footer_align: str = "left"
 
     @property
-    def formartted_datetime(self) -> str | None:
+    def formatted_datetime(self) -> str | None:
         if self.timestamp:
             return datetime.fromtimestamp(self.timestamp).strftime(
                 "%Y年%m月%d日 %H:%M:%S"

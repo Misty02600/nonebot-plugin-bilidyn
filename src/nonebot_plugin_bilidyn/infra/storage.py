@@ -3,62 +3,104 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TypeVar
+from typing import TypedDict, TypeVar
 
 import msgspec
+from bilibili_api import Credential
 from boltons.fileutils import atomic_save
-from nonebot_plugin_uniref import UserRef, decode_ref, encode_ref
+from nonebot_plugin_uniref import SceneKind, SceneRef, UserRef, decode_ref, encode_ref
 
-from ..core.data_models import (
-    CredentialData,
-    DestinationConfig,
-    LoginState,
+from ..models import (
+    UID,
     ProfileDetails,
-    Subscription,
     SubscriptionRef,
     TargetState,
-    coerce_bool,
     coerce_int,
-    coerce_optional_int,
 )
 
 _T = TypeVar("_T")
 
 
-class DataManager:
-    """插件数据管理器。
+class _DestinationConfig(msgspec.Struct, omit_defaults=True):
+    """由 UniRef 标识的订阅归属配置。"""
+
+    subscriptions: set[UID] = msgspec.field(default_factory=set)
+
+
+class _LegacySubscription(TypedDict):
+    uid: UID
+
+
+class _StoredCredential(msgspec.Struct, omit_defaults=True):
+    """credential.json 保存的 SDK 凭据字段。"""
+
+    sessdata: str | None = None
+    bili_jct: str | None = None
+    buvid3: str | None = None
+    buvid4: str | None = None
+    dedeuserid: str | None = None
+    ac_time_value: str | None = None
+
+
+class _LoginState(msgspec.Struct, omit_defaults=True):
+    credential: _StoredCredential = msgspec.field(default_factory=_StoredCredential)
+    notice_ref: str = ""
+
+
+class BiliStorage:
+    """读写订阅归属、目标状态及登录凭据。
 
     Args:
         data_dir: 插件数据目录。
     """
 
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path) -> None:
         self._data_dir = data_dir
         self._destinations_path = data_dir / "destinations.json"
         self._targets_path = data_dir / "targets.json"
         self._credential_path = data_dir / "credential.json"
 
         self._data_dir.mkdir(parents=True, exist_ok=True)
-        self._destinations = self._load(
-            self._destinations_path,
-            dict[str, DestinationConfig],
-        )
+        self._destinations = self._load_destinations()
         self._targets = self._load(self._targets_path, dict[str, TargetState])
-        self._login_state = self._load(self._credential_path, LoginState)
+        self._login_state = self._load(self._credential_path, _LoginState)
 
     # region 编解码
 
+    def _load_destinations(self) -> dict[str, _DestinationConfig]:
+        """将旧文件中按 UID 索引的订阅记录转换为 UID 集合。"""
+        if not self._destinations_path.exists():
+            return {}
+        records = msgspec.json.decode(
+            self._destinations_path.read_bytes(), type=dict[str, dict[str, object]]
+        )
+        for destination in records.values():
+            subscriptions = destination.get("subscriptions")
+            if isinstance(subscriptions, dict):
+                legacy = msgspec.convert(
+                    subscriptions, type=dict[str, _LegacySubscription]
+                )
+                if any(key != str(record["uid"]) for key, record in legacy.items()):
+                    raise msgspec.ValidationError("旧订阅记录的键与 UID 不一致")
+                destination["subscriptions"] = [
+                    record["uid"] for record in legacy.values()
+                ]
+        return msgspec.convert(records, type=dict[str, _DestinationConfig])
+
     def _load(self, path: Path, data_type: type[_T]) -> _T:
+        """按指定类型解码 JSON；文件不存在时构造默认值。"""
         if path.exists():
             return msgspec.json.decode(path.read_bytes(), type=data_type)
         return data_type()
 
     def _save(self, path: Path, data: object) -> None:
+        """使用原子替换写入 JSON，避免留下只写了一部分的文件。"""
         with atomic_save(str(path), text_mode=False) as file:
             assert file is not None
             file.write(msgspec.json.encode(data))
 
     def _normalize_target_field(self, key: str, value: object) -> object:
+        """按目标字段的类型转换数值和直播标志，其余字段原样保留。"""
         if key in {"uid", "last_dynamic_ts"}:
             return coerce_int(value)
         if key in {
@@ -68,12 +110,15 @@ class DataManager:
             "fans_medal_level",
             "live_start_ts",
         }:
-            return coerce_optional_int(value)
+            return None if value in {"", None} else coerce_int(value)
         if key == "is_living":
-            return coerce_bool(value)
+            if isinstance(value, str):
+                return value.strip().lower() in {"1", "true", "yes", "on"}
+            return bool(value)
         return value
 
     def _restore_target(self, target: TargetState, snapshot: TargetState) -> None:
+        """将快照字段写回原对象，保留外部持有的目标引用。"""
         for field in target.__struct_fields__:
             setattr(target, field, getattr(snapshot, field))
 
@@ -81,13 +126,13 @@ class DataManager:
 
     # region 订阅归属
 
-    def get_destination(self, ref: SubscriptionRef) -> DestinationConfig | None:
+    def get_destination(self, ref: SubscriptionRef) -> _DestinationConfig | None:
         """读取订阅归属；不存在时不创建空配置。"""
         return self._destinations.get(encode_ref(ref))
 
     def list_destinations(
         self,
-    ) -> list[tuple[SubscriptionRef, DestinationConfig]]:
+    ) -> list[tuple[SubscriptionRef, _DestinationConfig]]:
         """返回所有订阅归属。"""
         return [
             (decode_ref(key), destination)
@@ -104,15 +149,15 @@ class DataManager:
         target: TargetState,
     ) -> bool:
         """新增订阅，并刷新目标资料。"""
+        msgspec.convert(target.uid, type=UID)
         self._merge_target(target)
 
         key = encode_ref(ref)
         previous = self._destinations.get(key)
-        subscriptions = dict(previous.subscriptions) if previous else {}
-        uid_key = str(target.uid)
-        added = uid_key not in subscriptions
-        subscriptions[uid_key] = Subscription(uid=target.uid)
-        destination = DestinationConfig(subscriptions=subscriptions)
+        subscriptions = set(previous.subscriptions) if previous else set()
+        added = target.uid not in subscriptions
+        subscriptions.add(target.uid)
+        destination = _DestinationConfig(subscriptions=subscriptions)
 
         if destination == previous:
             return added
@@ -136,14 +181,12 @@ class DataManager:
         """移除订阅归属中的 UP 主。"""
         key = encode_ref(ref)
         previous = self._destinations.get(key)
-        uid_key = str(uid)
-        if previous is None or uid_key not in previous.subscriptions:
+        if previous is None or uid not in previous.subscriptions:
             return False
 
-        subscriptions = dict(previous.subscriptions)
-        del subscriptions[uid_key]
+        subscriptions = previous.subscriptions - {uid}
         if subscriptions:
-            self._destinations[key] = DestinationConfig(subscriptions=subscriptions)
+            self._destinations[key] = _DestinationConfig(subscriptions=subscriptions)
         else:
             self._destinations.pop(key)
 
@@ -169,57 +212,57 @@ class DataManager:
             self._destinations[key] = previous
             raise
 
-        for subscription in previous.subscriptions.values():
-            self.delete_target_if_unused(subscription.uid)
+        for uid in previous.subscriptions:
+            self.delete_target_if_unused(uid)
         return True
 
     def list_destination_subscriptions(
         self,
         ref: SubscriptionRef,
-    ) -> list[tuple[TargetState, Subscription]]:
+    ) -> list[TargetState]:
         """返回当前订阅归属中的所有 UP 主。"""
         destination = self.get_destination(ref)
         if destination is None:
             return []
 
-        result = [
-            (target, subscription)
-            for uid_key, subscription in destination.subscriptions.items()
-            if (target := self._targets.get(uid_key)) is not None
+        return [
+            target
+            for uid in sorted(destination.subscriptions)
+            if (target := self.get_target(uid)) is not None
         ]
-        result.sort(key=lambda item: item[0].uid)
-        return result
 
-    def get_destination_subscription(
+    def has_destination_subscription(
         self,
         ref: SubscriptionRef,
         uid: int,
-    ) -> Subscription | None:
-        """读取当前订阅归属中的指定关系。"""
+    ) -> bool:
+        """判断当前订阅归属是否包含指定 UID。"""
         destination = self.get_destination(ref)
-        if destination is None:
-            return None
-        return destination.subscriptions.get(str(uid))
+        return destination is not None and uid in destination.subscriptions
 
     def get_destination_refs_by_target(
         self,
         uid: int,
-    ) -> list[SubscriptionRef]:
-        """返回订阅指定 UID 的所有归属引用。"""
-        uid_key = str(uid)
+    ) -> list[SceneRef]:
+        """返回订阅指定 UID 的群聊和文字频道引用。"""
         return [
             ref
-            for ref, destination in self.list_destinations()
-            if uid_key in destination.subscriptions
+            for ref, destination in self._list_push_destinations()
+            if uid in destination.subscriptions
         ]
 
     def has_target_subscribers(self, uid: int) -> bool:
-        """判断目标是否仍被至少一个订阅归属引用。"""
-        uid_key = str(uid)
-        return any(
-            uid_key in destination.subscriptions
-            for destination in self._destinations.values()
-        )
+        """判断目标是否至少有一个群聊或文字频道订阅。"""
+        return bool(self.get_destination_refs_by_target(uid))
+
+    def _list_push_destinations(self) -> list[tuple[SceneRef, _DestinationConfig]]:
+        """仅返回可用于订阅推送的群和文字频道。"""
+        return [
+            (ref, destination)
+            for ref, destination in self.list_destinations()
+            if isinstance(ref, SceneRef)
+            and ref.type in {SceneKind.GROUP, SceneKind.CHANNEL_TEXT}
+        ]
 
     # endregion
 
@@ -229,17 +272,17 @@ class DataManager:
         """获取目标状态。"""
         return self._targets.get(str(uid))
 
-    def get_all_targets(self) -> list[TargetState]:
-        """获取当前至少被一个订阅归属引用的目标状态。"""
+    def list_push_targets(self) -> list[TargetState]:
+        """获取当前至少被一个群聊或文字频道订阅的目标状态。"""
         referenced_uids = {
             uid
-            for destination in self._destinations.values()
+            for _, destination in self._list_push_destinations()
             for uid in destination.subscriptions
         }
         targets = [
             target
             for uid in referenced_uids
-            if (target := self._targets.get(uid)) is not None
+            if (target := self.get_target(uid)) is not None
         ]
         return sorted(targets, key=lambda target: target.uid)
 
@@ -285,7 +328,7 @@ class DataManager:
         """
         normalized_ts = coerce_int(minimum_ts)
         previous: dict[str, TargetState] = {}
-        for target in self.get_all_targets():
+        for target in self.list_push_targets():
             if coerce_int(target.last_dynamic_ts) >= normalized_ts:
                 continue
             key = str(target.uid)
@@ -319,7 +362,11 @@ class DataManager:
 
     def delete_target_if_unused(self, uid: int) -> bool:
         """若目标已无订阅引用，则删除其共享状态。"""
-        if self.has_target_subscribers(uid):
+        # 回收按全部持久化关系判断，保留已退出播报的旧订阅所引用的状态。
+        if any(
+            uid in destination.subscriptions
+            for destination in self._destinations.values()
+        ):
             return False
 
         key = str(uid)
@@ -374,9 +421,19 @@ class DataManager:
 
     # region 登录凭据
 
-    def get_credential_data(self) -> CredentialData:
-        """读取持久化凭据。"""
-        return self._login_state.credential
+    def get_credential(self) -> Credential | None:
+        """构造独立的 SDK 凭据，缺少 SESSDATA 时返回 None。"""
+        stored = self._login_state.credential
+        if not stored.sessdata:
+            return None
+        # 旧文件可能用空字符串表示缺失字段，省略后由 SDK 使用默认值。
+        return Credential(
+            **{
+                key: value
+                for key, value in msgspec.structs.asdict(stored).items()
+                if value
+            }
+        )
 
     def get_login_notice_ref(self) -> UserRef | None:
         """读取最后一次成功登录所在的私聊引用。"""
@@ -387,33 +444,38 @@ class DataManager:
             raise ValueError("登录提醒目标必须是 UserRef")
         return ref
 
-    def save_credential_data(self, credential: CredentialData) -> None:
+    def save_credential(self, credential: Credential) -> None:
         """保存刷新后的凭据，并保留登录提醒目标。"""
         self._save_login_state(
-            LoginState(
-                credential=credential,
+            _LoginState(
+                credential=msgspec.convert(
+                    credential, type=_StoredCredential, from_attributes=True
+                ),
                 notice_ref=self._login_state.notice_ref,
             )
         )
 
     def save_login_credential(
         self,
-        credential: CredentialData,
+        credential: Credential,
         notice_ref: UserRef,
     ) -> None:
         """保存新登录凭据及其失效提醒目标。"""
         self._save_login_state(
-            LoginState(
-                credential=credential,
+            _LoginState(
+                credential=msgspec.convert(
+                    credential, type=_StoredCredential, from_attributes=True
+                ),
                 notice_ref=encode_ref(notice_ref),
             )
         )
 
-    def clear_credential_data(self) -> None:
+    def clear_credential(self) -> None:
         """清空持久化凭据，并保留最后一次登录场景。"""
-        self._save_login_state(LoginState(notice_ref=self._login_state.notice_ref))
+        self._save_login_state(_LoginState(notice_ref=self._login_state.notice_ref))
 
-    def _save_login_state(self, state: LoginState) -> None:
+    def _save_login_state(self, state: _LoginState) -> None:
+        """写入登录状态；持久化失败时恢复原有内存状态。"""
         previous = self._login_state
         self._login_state = state
         try:

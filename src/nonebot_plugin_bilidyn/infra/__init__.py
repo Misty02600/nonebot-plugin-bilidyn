@@ -1,6 +1,6 @@
 """基础设施实现。"""
 
 from .bili_client import BiliClient
-from .data_manager import DataManager
+from .storage import BiliStorage
 
-__all__ = ("BiliClient", "DataManager")
+__all__ = ("BiliClient", "BiliStorage")

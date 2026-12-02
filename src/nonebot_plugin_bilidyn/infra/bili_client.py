@@ -7,43 +7,15 @@ from bilibili_api import dynamic as bili_dynamic
 from bilibili_api import live as bili_live
 from bilibili_api import user as bili_user
 
-from ..core.data_models import CredentialData, coerce_int
-from .qr_login_client import QrCodeLoginClient
-
-
-def _build_credential(data: CredentialData) -> Credential:
-    return Credential(
-        sessdata=data.sessdata or None,
-        bili_jct=data.bili_jct or None,
-        buvid3=data.buvid3 or None,
-        buvid4=data.buvid4 or None,
-        dedeuserid=data.dedeuserid or None,
-        ac_time_value=data.ac_time_value or None,
-    )
-
-
-def _dump_credential_data(credential: Credential) -> CredentialData:
-    return CredentialData(
-        sessdata=credential.sessdata or "",
-        bili_jct=credential.bili_jct or "",
-        buvid3=credential.buvid3 or "",
-        buvid4=credential.buvid4 or "",
-        dedeuserid=credential.dedeuserid or "",
-        ac_time_value=credential.ac_time_value or "",
-    )
+from ..models import DynamicCollection, coerce_int
+from .dynamic_collection import (
+    collect_followed_dynamic_pages,
+    collect_user_dynamic_pages,
+)
 
 
 class BiliClient:
     """插件使用的 B 站 SDK 访问入口。"""
-
-    def build_credential(self, data: CredentialData) -> Credential:
-        return _build_credential(data)
-
-    def dump_credential_data(self, credential: Credential) -> CredentialData:
-        return _dump_credential_data(credential)
-
-    def create_qr_login_client(self) -> QrCodeLoginClient:
-        return QrCodeLoginClient()
 
     async def check_credential_valid(self, credential: Credential) -> bool:
         return await credential.check_valid()
@@ -65,14 +37,6 @@ class BiliClient:
         user = bili_user.User(uid=uid, credential=credential)
         return await user.get_user_info()
 
-    async def get_user_live_info(
-        self,
-        uid: int,
-        credential: Credential | None,
-    ) -> dict:
-        user = bili_user.User(uid=uid, credential=credential)
-        return await user.get_live_info()
-
     async def get_user_dynamics_new(
         self,
         uid: int,
@@ -92,6 +56,31 @@ class BiliClient:
         return await bili_dynamic.get_dynamic_page_info(
             credential=credential,
             offset=offset,
+        )
+
+    async def collect_user_dynamics(
+        self,
+        uid: int,
+        baseline: int,
+        credential: Credential | None,
+        *,
+        cutoff_ts: int,
+    ) -> DynamicCollection:
+        """收集单个 UP 主发布时间晚于 cutoff_ts 的动态；缺少历史水位时只读首页。"""
+        return await collect_user_dynamic_pages(
+            uid, baseline, cutoff_ts, credential, self.get_user_dynamics_new
+        )
+
+    async def collect_followed_dynamics(
+        self,
+        baselines: dict[int, int],
+        credential: Credential,
+        *,
+        cutoffs: dict[int, int],
+    ) -> DynamicCollection:
+        """从关注流收集目标动态；cutoffs 和 baselines 须覆盖相同 UID。"""
+        return await collect_followed_dynamic_pages(
+            baselines, cutoffs, credential, self.get_followed_dynamic_feed
         )
 
     async def get_user_relation(self, uid: int, credential: Credential) -> dict:

@@ -1,11 +1,11 @@
-"""B 站用户资料细节提取与格式化。"""
+"""B 站用户资料细节提取。"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
 
-from .data_models import ProfileDetails, TargetState
+from ..models import ProfileDetails
 
 
 def extract_profile_from_user_info(info: Mapping[str, Any]) -> ProfileDetails:
@@ -125,41 +125,8 @@ def extract_profile_from_author(author: Mapping[str, Any]) -> ProfileDetails:
     )
 
 
-def format_profile_summary(target: TargetState) -> str:
-    """格式化当前目标的资料摘要。
-
-    Args:
-        target: 目标状态。
-
-    Returns:
-        str: 文本摘要；若无可展示信息则返回空字符串。
-    """
-    parts: list[str] = []
-    if target.pendant_name:
-        parts.append(f"挂件:{target.pendant_name}")
-    if target.official_desc:
-        parts.append(f"认证:{target.official_desc}")
-    if target.vip_label:
-        parts.append(f"会员:{target.vip_label}")
-    if target.decorate_name:
-        decorate = target.decorate_name
-        decorate_fan = target.decorate_fan_text
-        if not decorate_fan and target.decorate_fan_number is not None:
-            decorate_fan = str(target.decorate_fan_number)
-        if decorate_fan:
-            decorate = f"{decorate} #{decorate_fan}"
-        parts.append(f"装扮:{decorate}")
-    if target.nameplate_name:
-        parts.append(f"铭牌:{target.nameplate_name}")
-    if target.fans_medal_name:
-        fans_medal = target.fans_medal_name
-        if target.fans_medal_level is not None:
-            fans_medal = f"{fans_medal} Lv.{target.fans_medal_level}"
-        parts.append(f"粉丝牌:{fans_medal}")
-    return " | ".join(parts)
-
-
 def _to_optional_int(value: object) -> int | None:
+    """将可解析的整数字段转为 int，缺失或格式不符时返回 None。"""
     if value is None or value == "":
         return None
     try:
@@ -175,6 +142,7 @@ def _to_optional_int(value: object) -> int | None:
 
 
 def _as_mapping(value: object) -> Mapping[str, Any]:
+    """以映射读取资料字段，字段不是映射时返回空字典。"""
     if isinstance(value, Mapping):
         return value
     return {}

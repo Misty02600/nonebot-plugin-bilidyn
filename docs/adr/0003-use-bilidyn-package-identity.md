@@ -12,7 +12,7 @@
 ## 决定
 
 - PyPI 发行包和 GitHub 仓库统一命名为 `nonebot-plugin-bilidyn`。
-- Python 导入包统一命名为 `nonebot_plugin_bilidyn`。
+- Python 导入包统一命名为 `nonebot_plugin_bilidyn`。订阅规则和共享模型随插件发布，wheel 只包含这一个导入包。
 - localstore 数据目录和缓存目录的插件键统一使用 `nonebot_plugin_bilidyn`。
 - README、测试、项目元数据、Copier 答案和仓库文档只展示新名称，不提供旧名称别名。
 - 开发机上已有的旧 localstore 目录直接迁移到新目录，保留其中的数据。

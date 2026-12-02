@@ -1,11 +1,16 @@
-"""领域数据模型。"""
+"""订阅检查和持久化共用的目标与分页结果。"""
 
 from __future__ import annotations
 
-from typing import TypeAlias
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Annotated, TypeAlias
 
 import msgspec
+from bilibili_api.exceptions import ResponseCodeException
 from nonebot_plugin_uniref import SceneRef, UserRef
+
+UID = Annotated[int, msgspec.Meta(gt=0)]
 
 
 def coerce_int(value: object, default: int = 0) -> int:
@@ -30,43 +35,15 @@ def coerce_int(value: object, default: int = 0) -> int:
     return default
 
 
-def coerce_optional_int(value: object) -> int | None:
-    """将可选数值字段收敛为整数或 ``None``。"""
-    if value in {"", None}:
-        return None
-    return coerce_int(value)
-
-
-def coerce_bool(value: object) -> bool:
-    """将运行时输入或接口返回值收敛为布尔值。"""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes", "on"}
-    return bool(value)
-
-
-class Subscription(msgspec.Struct, omit_defaults=True):
-    """单个 UP 主的订阅关系。"""
-
-    uid: int
-
-
-SubscriptionRef: TypeAlias = UserRef | SceneRef
-
-
-class DestinationConfig(msgspec.Struct, omit_defaults=True):
-    """由 UniRef 标识的订阅归属配置。"""
-
-    subscriptions: dict[str, Subscription] = msgspec.field(default_factory=dict)
+def dynamic_pub_ts(item: dict) -> int:
+    """提取用于比较动态水位的发布时间，缺失时返回零。"""
+    return coerce_int(item.get("modules", {}).get("module_author", {}).get("pub_ts", 0))
 
 
 class TargetState(msgspec.Struct, omit_defaults=True):
     """订阅目标的共享状态。"""
 
-    uid: int
+    uid: UID
     name: str
     face: str = ""
     pendant_name: str = ""
@@ -113,11 +90,11 @@ class ProfileDetails(msgspec.Struct, omit_defaults=True):
 
     def apply_to_target(self, target: "TargetState") -> None:
         """将当前资料合并到目标状态。"""
-        for field in self.__struct_fields__:
-            value = getattr(self, field)
+        for field_name in self.__struct_fields__:
+            value = getattr(self, field_name)
             if value in {"", None}:
                 continue
-            setattr(target, field, value)
+            setattr(target, field_name, value)
 
     def to_target_state(
         self,
@@ -151,27 +128,58 @@ class ProfileDetails(msgspec.Struct, omit_defaults=True):
         )
 
 
-class CredentialData(msgspec.Struct, omit_defaults=True):
-    """B 站登录凭据。"""
+class DynamicFetchError(Exception):
+    """携带失败前已完成页数的动态请求异常。"""
 
-    sessdata: str = ""
-    bili_jct: str = ""
-    buvid3: str = ""
-    buvid4: str = ""
-    dedeuserid: str = ""
-    ac_time_value: str = ""
-
-    def is_configured(self) -> bool:
-        """判断是否已有可用登录信息。
-
-        Returns:
-            bool: 是否至少存在 SESSDATA。
-        """
-        return bool(self.sessdata)
+    def __init__(self, pages: int, cause: Exception) -> None:
+        super().__init__("动态分页请求失败")
+        self.pages = pages
+        self.cause = cause
 
 
-class LoginState(msgspec.Struct, omit_defaults=True):
-    """二维码登录持久化状态。"""
+@dataclass(slots=True)
+class DynamicCollection:
+    """一次完整或中止的动态收集结果。"""
 
-    credential: CredentialData = msgspec.field(default_factory=CredentialData)
-    notice_ref: str = ""
+    baselines: dict[int, int]
+    effective_cutoffs: dict[int, int]
+    candidates_by_uid: dict[int, list[dict]] = field(default_factory=dict)
+    latest_seen_ts: dict[int, int] = field(default_factory=dict)
+    latest_item_by_uid: dict[int, dict] = field(default_factory=dict)
+    pages: int = 0
+    stop_reason: str = "not_started"
+    complete: bool = False
+
+
+def is_login_invalid_error(exc: Exception) -> bool:
+    """判断异常是否代表 B 站登录已失效。"""
+    return isinstance(exc, ResponseCodeException) and exc.code == -101
+
+
+SubscriptionRef: TypeAlias = UserRef | SceneRef
+
+
+@dataclass
+class DynamicUpdate:
+    target: TargetState
+    items: list[dict]
+
+
+@dataclass
+class LiveStarted:
+    target: TargetState
+    room_id: int
+    title: str
+    cover: str
+    area_name: str
+
+
+@dataclass
+class LiveEnded:
+    target: TargetState
+    duration_seconds: int | None
+
+
+class CredentialStatus(Enum):
+    INVALID = "invalid"
+    FOLLOW_FEED_AVAILABLE = "follow_feed_available"

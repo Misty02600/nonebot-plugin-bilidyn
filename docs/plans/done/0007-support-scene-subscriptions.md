@@ -14,11 +14,11 @@
 
 | 模块或路径 | 最终改动 |
 |---|---|
-| `core/data_models.py` | 新增 `SubscriptionRef` 和统一 `DestinationConfig`，移除群专用模型及 Target 序列化。 |
-| `infra/data_manager.py` | 所有订阅归属统一存入 `destinations.json`；查询不再创建空配置，轮询只读取被真实订阅引用的目标。新增时先保存目标、再保存归属，失败后可以重试。 |
-| `bot/scene.py` | 集中解析 UserRef/SceneRef，并验证当前事件能够形成稳定且可发送的引用。 |
-| `bot/handlers/`、`bot/target_resolution.py` | 订阅、列表、退订和名称解析共用当前 Ref；数字 UID 的 `bili new` 不依赖当前场景支持订阅。 |
-| `bot/polling.py` | 删除群专用发送器，只从 Ref 重建 Target 后统一投递，由 UniRef 选择兼容 Bot。 |
+| `models.py` | 新增 `SubscriptionRef` 和统一 `DestinationConfig`，移除群专用模型及 Target 序列化。 |
+| `infra/storage.py` | 所有订阅归属统一存入 `destinations.json`；查询不再创建空配置，轮询只读取被真实订阅引用的目标。新增时先保存目标、再保存归属，失败后可以重试。 |
+| `bot/handlers/scene.py` | 集中解析 UserRef/SceneRef，并验证当前事件能够形成稳定且可发送的引用。 |
+| `bot/handlers/`、`services/subscriptions.py` | 订阅、列表、退订和名称解析共用当前 Ref；数字 UID 的 `bili new` 不依赖当前场景支持订阅。 |
+| `bot/tasks.py` | 删除群专用发送器，只从 Ref 重建 Target 后统一投递，由 UniRef 选择兼容 Bot。 |
 | `bot/group_cleanup.py` | `bili clear` 只治理群 SceneRef；任一兼容 Bot 可访问或无法可靠检查时都不会误删。 |
 
 ## 验证结果

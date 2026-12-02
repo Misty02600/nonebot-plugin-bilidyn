@@ -4,11 +4,11 @@
 
 ## 先建立一个印象
 
-`nonebot-plugin-bilidyn` 是运行在 NoneBot2 内的 B 站订阅插件。用户可在私聊维护自己的订阅，管理员可维护群聊或文本频道订阅；插件定时读取动态和直播状态，生成图片卡片或文本并投递到对应会话。
+`nonebot-plugin-bilidyn` 是运行在 NoneBot2 内的 B 站订阅插件。管理员或超级用户可维护群聊或文本频道订阅，超级用户可在私聊扫码登录；插件定时读取动态和直播状态，生成图片卡片或文本并投递到对应会话。
 
 系统边界包括：
 
-- 命令与发送基于 Alconna、Uninfo 和 UniRef 的跨适配器抽象；私聊使用 UserRef，群聊和文本频道使用 SceneRef。只有 UniRef 能为当前事件建立稳定引用并重建发送目标的场景才能保存订阅。
+- 命令与发送基于 Alconna、Uninfo 和 UniRef 的跨适配器抽象；登录提醒使用 UserRef，群聊和文本频道订阅使用 SceneRef。只有 UniRef 能为当前事件建立稳定引用并重建发送目标的场景才能保存订阅。
 - B 站数据和登录流程由 `bilibili-api-python` 提供，插件不实现 B 站协议。
 - NoneBot2 负责插件生命周期和权限，APScheduler 负责定时轮询，localstore 负责确定数据与缓存位置。
 - 插件只保存本地 JSON 状态，不提供远程管理服务、数据库或跨实例状态同步。
@@ -17,11 +17,11 @@
 
 | 核心能力或公开入口 | 对外含义与适用场景 | 关键差异、状态或副作用 | 主要实现位置 |
 |---|---|---|---|
-| NoneBot 插件加载 | 注册插件元数据、命令和启动流程 | 根包只声明依赖与元数据并加载 Bot 接入层；启动时在首个网络等待前推进已有目标水位，再校验凭据、补齐直播间、同步关注并注册定时任务 | [`__init__.py`](../../src/nonebot_plugin_bilidyn/__init__.py)、[`bot/lifecycle.py`](../../src/nonebot_plugin_bilidyn/bot/lifecycle.py) |
-| `bili sub` / `bili unsub` / `bili list` | 在当前私聊、群聊或文本频道维护和查看 UP 主订阅 | 订阅以 UserRef 或 SceneRef 隔离；`follow_feed` 下首次全局订阅会先确认远端关注，插件只自动关注、不自动取关 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/subscriptions.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/subscriptions.py)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py) |
-| `bili new` | 在任意会话主动查看最近 1–5 条动态 | 数字 UID 可直接查询；名称只在当前 Ref 的已有订阅中解析；渲染失败时回退为文本 | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/dynamics.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/dynamics.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py) |
-| `bili login` | 由超管在私聊发起二维码登录 | 二维码 3 分钟有效，全局同时只允许一个登录流程；`follow_feed` 下先用新账号补齐已有目标关注，再保存凭据和当前 UserRef | [`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/login.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/login.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py) |
-| `BILI_*` 配置 | 选择动态来源、调整轮询与低频时段并配置卡片主题和可选字体 | `dynamic_mode` 只接受 `per_up`、`follow_feed`，默认前者；动态与直播默认每 30 秒检查；根配置使用扁平字段，依赖组装时用主题色和解析后的字体构建共享 CardRenderer，字体不可用时回退默认字体 | [`config.py`](../../src/nonebot_plugin_bilidyn/config.py)、[`bot/dependencies.py`](../../src/nonebot_plugin_bilidyn/bot/dependencies.py) |
+| NoneBot 插件加载 | 注册插件元数据、命令和启动流程 | 根包只声明依赖与元数据并加载 Bot 接入层；启动时在首个网络等待前推进已有目标水位，再校验凭据、补齐直播间、同步关注并注册定时任务 | [`__init__.py`](../../src/nonebot_plugin_bilidyn/__init__.py)、[`bot/startup.py`](../../src/nonebot_plugin_bilidyn/bot/startup.py) |
+| `bili sub` / `bili unsub` / `bili list` | 在当前群聊或文本频道维护和查看 UP 主订阅 | 订阅以 SceneRef 隔离；`follow_feed` 下首次全局订阅会先确认远端关注，插件只自动关注、不自动取关 | [`bot/handlers/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/matcher.py)、[`bot/handlers/subscriptions.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/subscriptions.py)、[`bot/handlers/scene.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/scene.py) |
+| `bili new` | 在任意会话主动查看最近 1–5 条动态 | 数字 UID 可直接查询；名称只在当前 Ref 的已有订阅中解析；渲染失败时回退为文本 | [`bot/handlers/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/matcher.py)、[`bot/handlers/dynamics.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/dynamics.py)、[`services/subscriptions.py`](../../src/nonebot_plugin_bilidyn/services/subscriptions.py) |
+| `bili login` | 由超管在私聊发起二维码登录 | 二维码 3 分钟有效，全局同时只允许一个登录流程；`follow_feed` 下先用新账号补齐已有目标关注，再保存凭据和当前 UserRef | [`bot/handlers/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/matcher.py)、[`bot/handlers/login.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/login.py)、[`services/qr_login.py`](../../src/nonebot_plugin_bilidyn/services/qr_login.py) |
+| `BILI_*` 配置 | 选择动态来源、调整轮询与低频时段并配置卡片主题和可选字体 | `dynamic_mode` 只接受 `per_up`、`follow_feed`，默认前者；动态与直播默认每 30 秒检查；根配置使用扁平字段，Bot 将缓存目录、主题色、字体配置原值和字体目录传给 CardRenderer。渲染器创建时校验字体并决定是否回退，两种卡片共用结果 | [`config.py`](../../src/nonebot_plugin_bilidyn/config.py)、[`bot/runtime.py`](../../src/nonebot_plugin_bilidyn/bot/runtime.py) |
 
 这些入口共同依赖两个概念：
 
@@ -32,15 +32,17 @@
 
 | 逻辑组件 | 职责与边界 | 依赖方向或主要协作 | 拥有的数据或状态 | 主要实现位置 |
 |---|---|---|---|---|
-| 依赖组装 | 一次加载启动配置，并创建进程内共享的 DataManager、BiliClient、认证、二维码登录、CardRenderer 和应用服务 | provider 只在 Bot 组装入口和 NoneBot `Depends` 中解析；主题色和字体在此绑定到渲染器，普通业务函数只接收显式依赖 | 共享服务实例的进程级生命周期 | [`bot/dependencies.py`](../../src/nonebot_plugin_bilidyn/bot/dependencies.py)、[`bot/__init__.py`](../../src/nonebot_plugin_bilidyn/bot/__init__.py) |
-| Bot 接入 | matcher 集中声明完整命令树、权限和参数结构，handlers 按订阅、动态、登录和帮助分工；共享的场景识别与目标解析不归属单一命令 | handler 通过 `Depends` 注入；Bot 组装入口为启动流程和 APScheduler 作业绑定同一组依赖；matcher 不反向依赖 handlers | 二维码等待过程、APScheduler 作业和主动投递控制流 | [`bot/__init__.py`](../../src/nonebot_plugin_bilidyn/bot/__init__.py)、[`bot/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/matcher.py)、[`bot/handlers/`](../../src/nonebot_plugin_bilidyn/bot/handlers/)、[`bot/scene.py`](../../src/nonebot_plugin_bilidyn/bot/scene.py)、[`bot/target_resolution.py`](../../src/nonebot_plugin_bilidyn/bot/target_resolution.py)、[`bot/lifecycle.py`](../../src/nonebot_plugin_bilidyn/bot/lifecycle.py)、[`bot/scheduler.py`](../../src/nonebot_plugin_bilidyn/bot/scheduler.py) |
-| 定时检测与投递 | 按配置轮询逐 UP 或聚合关注流，共同推进逐 UID 基线、构建消息并发送；直播仍独立轮询 | 应用层收集器负责动态分页与 6 小时追赶边界，Bot 轮询入口处理登录、聚合异常兜底、资料和投递 | 目标的 `last_dynamic_ts` 和直播状态 | [`bot/polling.py`](../../src/nonebot_plugin_bilidyn/bot/polling.py)、[`application/dynamic_collection.py`](../../src/nonebot_plugin_bilidyn/application/dynamic_collection.py)、[`render/messages.py`](../../src/nonebot_plugin_bilidyn/render/messages.py) |
-| 领域模型与资料归一化 | 定义持久化模型，将 B 站返回值收敛成内部状态和展示资料 | 不拥有 I/O；被命令、调度、渲染和持久化共同使用 | 模型结构与字段合并规则 | [`core/data_models.py`](../../src/nonebot_plugin_bilidyn/core/data_models.py)、[`core/profile.py`](../../src/nonebot_plugin_bilidyn/core/profile.py) |
-| 本地持久化 | 原子读写 Ref 归属、共享目标状态和登录状态，回收无订阅目标 | 使用 localstore 决定目录、msgspec 编解码、`atomic_save` 替换文件；轮询只读取被真实订阅引用的目标 | `destinations.json`、`targets.json`、`credential.json` | [`infra/data_manager.py`](../../src/nonebot_plugin_bilidyn/infra/data_manager.py) |
-| B 站访问与登录 | `BiliClient` 隔离 `bilibili-api-python` 的逐 UP、聚合流、关系查询和关注调用；认证与二维码服务分别管理凭据和登录会话 | 具体服务由 composition root 创建后注入 Bot 或 application；只封装关注，不提供自动取关工作流 | 全局二维码会话、登录失效通知标记与锁、持久化登录状态 | [`infra/bili_client.py`](../../src/nonebot_plugin_bilidyn/infra/bili_client.py)、[`infra/auth.py`](../../src/nonebot_plugin_bilidyn/infra/auth.py)、[`infra/qr_login.py`](../../src/nonebot_plugin_bilidyn/infra/qr_login.py)、[`bot/dependencies.py`](../../src/nonebot_plugin_bilidyn/bot/dependencies.py) |
-| 卡片渲染 | 将 B 站动态/直播数据转换为内部卡片模型和 PNG；共享 CardRenderer 封装主题、字体与文本回退 | 使用 htmlrender/Jinja 模板和 localstore 缓存目录；调用方不读取渲染配置 | 图片缓存与渲染期卡片模型 | [`render/__init__.py`](../../src/nonebot_plugin_bilidyn/render/__init__.py)、[`render/messages.py`](../../src/nonebot_plugin_bilidyn/render/messages.py)、[`render/models.py`](../../src/nonebot_plugin_bilidyn/render/models.py)、[`render/templates/`](../../src/nonebot_plugin_bilidyn/render/templates/) |
+| 依赖组装 | 配置和各共享服务由带 `@cache` 的 getter 首次取用时创建，进程内复用；导入模块时不会创建这些实例 | handler 通过 `get_config()` 读取配置字段，通过对应的 getter 取得共享实例；启动入口调用同一组 getter，把实例传给定时任务 | 共享服务实例的进程级生命周期 | [`bot/runtime.py`](../../src/nonebot_plugin_bilidyn/bot/runtime.py)、[`bot/startup.py`](../../src/nonebot_plugin_bilidyn/bot/startup.py) |
+| Bot 接入 | matcher 集中声明完整命令树、权限和参数结构，handlers 按订阅、动态、登录和帮助分工；handler 确定当前订阅场景，将候选 UID 和昵称交给订阅服务模块匹配 | handler 通过 UniSession 取得当前事件的会话；Bot 组装入口为启动流程和 APScheduler 作业绑定同一组依赖；matcher 不反向依赖 handlers | 二维码等待过程、APScheduler 作业和主动投递控制流 | [`bot/__init__.py`](../../src/nonebot_plugin_bilidyn/bot/__init__.py)、[`bot/handlers/matcher.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/matcher.py)、[`bot/handlers/`](../../src/nonebot_plugin_bilidyn/bot/handlers/)、[`bot/handlers/scene.py`](../../src/nonebot_plugin_bilidyn/bot/handlers/scene.py)、[`bot/tasks.py`](../../src/nonebot_plugin_bilidyn/bot/tasks.py) |
+| 定时检测与投递 | 按配置轮询逐 UP 或聚合关注流，共同推进逐 UID 基线、构建消息并发送；直播仍独立轮询 | 订阅服务根据每个 UID 的水位计算最多六小时的回看范围，调用客户端分页，决定何时回退和更新进度。Bot 将服务返回的变化投递到对应场景 | 目标的 `last_dynamic_ts` 和直播状态 | [`bot/tasks.py`](../../src/nonebot_plugin_bilidyn/bot/tasks.py)、[`infra/dynamic_collection.py`](../../src/nonebot_plugin_bilidyn/infra/dynamic_collection.py)、[`bot/messages.py`](../../src/nonebot_plugin_bilidyn/bot/messages.py) |
+| 领域模型与资料归一化 | 定义持久化模型，将 B 站返回值收敛成内部状态和展示资料 | 不拥有 I/O；被命令、调度、渲染和持久化共同使用 | 模型结构与字段合并规则 | [`models.py`](../../src/nonebot_plugin_bilidyn/models.py)、[`services/profile.py`](../../src/nonebot_plugin_bilidyn/services/profile.py) |
+| 本地持久化 | 原子读写 Ref 归属、共享目标状态和登录状态，回收无订阅目标 | 使用 localstore 决定目录、msgspec 编解码、`atomic_save` 替换文件；轮询只读取被真实订阅引用的目标 | `destinations.json`、`targets.json`、`credential.json` | [`infra/storage.py`](../../src/nonebot_plugin_bilidyn/infra/storage.py) |
+| B 站访问与登录 | `BiliClient` 隔离 `bilibili-api-python` 的逐 UP、聚合流、关系查询和关注调用；认证与二维码服务分别管理凭据和登录会话 | 启动和扫码登录共用补关注函数；认证服务在同步返回后保存新凭据与私聊目标，写入成功后重置失效提醒。插件只自动关注，不自动取关 | 全局二维码会话、登录失效通知标记与锁、持久化登录状态 | [`infra/bili_client.py`](../../src/nonebot_plugin_bilidyn/infra/bili_client.py)、[`services/auth.py`](../../src/nonebot_plugin_bilidyn/services/auth.py)、[`services/qr_login.py`](../../src/nonebot_plugin_bilidyn/services/qr_login.py)、[`services/subscriptions.py`](../../src/nonebot_plugin_bilidyn/services/subscriptions.py) |
+| 卡片渲染 | 将 B 站动态/直播数据转换为内部卡片模型和 PNG；Bot 消息模块将 PNG 包装成图文消息，渲染失败时返回文本 | 渲染器使用普通路径解析字体并缓存图片，Bot 消息模块负责图文封装与资料摘要排版 | 图片缓存与渲染期卡片模型 | [`infra/render/cards.py`](../../src/nonebot_plugin_bilidyn/infra/render/cards.py)、[`bot/messages.py`](../../src/nonebot_plugin_bilidyn/bot/messages.py)、[`infra/render/models.py`](../../src/nonebot_plugin_bilidyn/infra/render/models.py)、[`infra/render/templates/`](../../src/nonebot_plugin_bilidyn/infra/render/templates/) |
 
-项目采用实用 Application 模式：composition root 组装具体 infra 与 application 服务，`bot` 入口取得这些依赖后执行业务流程，application 可以直接依赖唯一且稳定的具体 `DataManager` 与 `BiliClient`。当前没有第二种 B 站或存储实现，因此不额外建立 port。`core` 不直接持有文件、NoneBot 生命周期或 B 站 SDK 客户端；运行时 Target 和具体 Bot 路由均不持久化，只保存 Ref。
+调度器触发 `bot/tasks.py` 中的动态推送或直播推送入口。入口从 BiliStorage 读取当前凭据并调用 `SubscriptionService`。服务先更新目标状态，再逐个返回变化。Bot 据此查找订阅场景、渲染消息并发送。订阅服务位于插件的 `services/` 中。测试由 `tests/conftest.py` 初始化 NoneBot，再直接导入服务并传入测试依赖。
+
+启动时，订阅服务补全已有目标的直播间 ID，并在关注流模式下补关注。扫码成功后，handler 将新凭据和私聊目标交给认证服务。认证服务用新账号同步关注，再启用本次登录。二维码会话由 `QrLoginService` 直接创建和管理，同一时间只允许一个活动会话。
 
 ## 最重要的质量目标和约束
 

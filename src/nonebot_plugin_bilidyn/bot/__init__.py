@@ -1,33 +1,7 @@
-"""NoneBot 命令、生命周期与主动任务接入层。"""
-
-from functools import partial
-
-from nonebot import get_driver
+"""加载命令处理器和启动钩子。"""
 
 from . import handlers as handlers
-from . import lifecycle as lifecycle
-from . import matcher as matcher
-from .dependencies import (
-    get_auth_service,
-    get_bili_client,
-    get_card_renderer,
-    get_check_config,
-    get_data_manager,
-    get_follow_sync_service,
-    get_live_room_sync_service,
-)
 
-get_driver().on_startup(
-    partial(
-        lifecycle.startup,
-        get_check_config(),
-        get_data_manager(),
-        get_bili_client(),
-        get_auth_service(),
-        get_follow_sync_service(),
-        get_live_room_sync_service(),
-        get_card_renderer(),
-    )
-)
-
-__all__ = ("handlers", "lifecycle", "matcher")
+# NoneBot 按注册顺序执行启动钩子，先完成启动准备，再挂载轮询作业。
+from . import startup as startup
+from . import tasks as tasks

@@ -4,63 +4,17 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
 
-from ..core.data_models import coerce_int
+from ..models import DynamicCollection, DynamicFetchError, coerce_int, dynamic_pub_ts
 
-CATCHUP_WINDOW_SECONDS = 6 * 60 * 60
 MAX_DYNAMIC_PAGES = 50
 _REQUEST_INTERVAL_SECONDS = 1.0
 
 DynamicPageFetcher = Callable[..., Awaitable[dict | None]]
 
 
-class DynamicFetchError(Exception):
-    """携带失败前已完成页数的动态请求异常。"""
-
-    def __init__(self, pages: int, cause: Exception):
-        super().__init__(str(cause))
-        self.pages = pages
-        self.cause = cause
-
-
-@dataclass(slots=True)
-class DynamicCollection:
-    """一次完整或中止的动态收集结果。"""
-
-    baselines: dict[int, int]
-    effective_cutoffs: dict[int, int]
-    candidates_by_uid: dict[int, list[dict]] = field(default_factory=dict)
-    latest_seen_ts: dict[int, int] = field(default_factory=dict)
-    latest_item_by_uid: dict[int, dict] = field(default_factory=dict)
-    received_by_uid: dict[int, int] = field(default_factory=dict)
-    discarded_by_uid: dict[int, int] = field(default_factory=dict)
-    pages: int = 0
-    stop_reason: str = "not_started"
-    complete: bool = False
-
-
-def _effective_cutoff(baseline: int, cycle_started_ts: int) -> int:
-    if baseline <= 0:
-        return cycle_started_ts
-    return max(baseline, cycle_started_ts - CATCHUP_WINDOW_SECONDS)
-
-
-def _new_collection(
-    baselines: dict[int, int],
-    cycle_started_ts: int,
-) -> DynamicCollection:
-    normalized = {uid: coerce_int(value) for uid, value in baselines.items()}
-    return DynamicCollection(
-        baselines=normalized,
-        effective_cutoffs={
-            uid: _effective_cutoff(value, cycle_started_ts)
-            for uid, value in normalized.items()
-        },
-    )
-
-
 def _response_items(result: dict | None) -> list[dict]:
+    """从分页响应中保留字典形式的动态条目。"""
     if not result:
         return []
     items = result.get("items")
@@ -70,21 +24,19 @@ def _response_items(result: dict | None) -> list[dict]:
 
 
 def _item_author_uid(item: dict) -> int:
+    """提取用于按订阅目标归类的作者 UID，缺失时返回零。"""
     return coerce_int(item.get("modules", {}).get("module_author", {}).get("mid", 0))
 
 
-def _item_pub_ts(item: dict) -> int:
-    return coerce_int(item.get("modules", {}).get("module_author", {}).get("pub_ts", 0))
-
-
 def _item_key(item: dict) -> tuple[object, ...]:
+    """优先用动态 ID 去重，缺失时改用作者、发布时间和动态类型。"""
     dynamic_id = str(item.get("id_str") or "").strip()
     if dynamic_id:
         return ("id", dynamic_id)
     return (
         "fallback",
         _item_author_uid(item),
-        _item_pub_ts(item),
+        dynamic_pub_ts(item),
         str(item.get("type") or ""),
     )
 
@@ -96,12 +48,12 @@ def _record_item(
     *,
     forced_uid: int | None = None,
 ) -> None:
+    """记录最新动态，仅将晚于截止时间的条目加入候选。"""
     uid = forced_uid if forced_uid is not None else _item_author_uid(item)
     if uid not in expected_uids:
         return
 
-    collection.received_by_uid[uid] = collection.received_by_uid.get(uid, 0) + 1
-    pub_ts = _item_pub_ts(item)
+    pub_ts = dynamic_pub_ts(item)
     if pub_ts <= 0:
         return
 
@@ -109,20 +61,21 @@ def _record_item(
         collection.latest_seen_ts[uid] = pub_ts
         collection.latest_item_by_uid[uid] = item
 
-    baseline = collection.baselines[uid]
     cutoff = collection.effective_cutoffs[uid]
     if pub_ts > cutoff:
         collection.candidates_by_uid.setdefault(uid, []).append(item)
-    elif cutoff > baseline and pub_ts > baseline:
-        collection.discarded_by_uid[uid] = collection.discarded_by_uid.get(uid, 0) + 1
 
 
 def _page_tail_ts(items: list[dict]) -> int:
-    timestamps = [timestamp for item in items if (timestamp := _item_pub_ts(item)) > 0]
+    """取该页最后一个有效发布时间，没有有效时间时返回零。"""
+    timestamps = [
+        timestamp for item in items if (timestamp := dynamic_pub_ts(item)) > 0
+    ]
     return timestamps[-1] if timestamps else 0
 
 
 def _normalize_feed_offset(value: object) -> int | None:
+    """仅接受能转成正整数的分页游标，布尔值不作游标。"""
     if isinstance(value, bool):
         return None
     offset = coerce_int(value)
@@ -132,7 +85,7 @@ def _normalize_feed_offset(value: object) -> int | None:
 async def collect_user_dynamic_pages(
     uid: int,
     baseline: int,
-    cycle_started_ts: int,
+    cutoff_ts: int,
     credential: object,
     fetch_page: DynamicPageFetcher,
     *,
@@ -143,7 +96,7 @@ async def collect_user_dynamic_pages(
     Args:
         uid: 订阅目标 UID。
         baseline: 周期开始时该 UID 的持久化水位。
-        cycle_started_ts: 本轮检测开始的秒级时间戳。
+        cutoff_ts: 候选动态发布时间的下限，不包含该秒。
         credential: 透传给 SDK 适配函数的登录凭据。
         fetch_page: 接受 ``uid``、``credential`` 和 ``offset`` 的分页函数。
         request_interval: 同一 UID 连续翻页之间的等待秒数。
@@ -154,9 +107,8 @@ async def collect_user_dynamic_pages(
     Raises:
         DynamicFetchError: 请求失败时携带失败前已经完成的页数。
     """
-    collection = _new_collection({uid: baseline}, cycle_started_ts)
+    collection = DynamicCollection({uid: baseline}, {uid: cutoff_ts})
     expected_uids = {uid}
-    cutoff = collection.effective_cutoffs[uid]
     offset = ""
     seen_offsets = {offset}
     seen_items: set[tuple[object, ...]] = set()
@@ -189,7 +141,7 @@ async def collect_user_dynamic_pages(
             return collection
 
         page_tail_ts = _page_tail_ts(items)
-        if page_tail_ts > 0 and page_tail_ts <= cutoff:
+        if page_tail_ts > 0 and page_tail_ts <= cutoff_ts:
             collection.complete = True
             collection.stop_reason = "catchup_cutoff"
             return collection
@@ -221,7 +173,7 @@ async def collect_user_dynamic_pages(
 
 async def collect_followed_dynamic_pages(
     baselines: dict[int, int],
-    cycle_started_ts: int,
+    cutoffs: dict[int, int],
     credential: object,
     fetch_page: DynamicPageFetcher,
     *,
@@ -231,7 +183,7 @@ async def collect_followed_dynamic_pages(
 
     Args:
         baselines: 本轮所有聚合目标 UID 及其周期开始水位。
-        cycle_started_ts: 本轮检测开始的秒级时间戳。
+        cutoffs: 每个目标 UID 的发布时间下限，不包含该秒。
         credential: 透传给 SDK 适配函数的登录凭据。
         fetch_page: 接受 ``credential`` 和 ``offset`` 的聚合分页函数。
         request_interval: 聚合流连续翻页之间的等待秒数。
@@ -242,7 +194,7 @@ async def collect_followed_dynamic_pages(
     Raises:
         DynamicFetchError: 请求失败时携带失败前已经完成的页数。
     """
-    collection = _new_collection(baselines, cycle_started_ts)
+    collection = DynamicCollection(baselines.copy(), cutoffs.copy())
     expected_uids = set(baselines)
     if not expected_uids:
         collection.complete = True

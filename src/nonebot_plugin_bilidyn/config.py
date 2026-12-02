@@ -6,6 +6,7 @@ except ImportError:  # pragma: no cover - 兼容 NoneBot 仍支持的 Pydantic v
     from pydantic import BaseModel, Field
     from pydantic import validator as field_validator
 
+
 DynamicMode = Literal["per_up", "follow_feed"]
 
 

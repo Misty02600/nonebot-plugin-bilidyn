@@ -8,7 +8,6 @@ from nonebot_plugin_uninfo import (
     ADMIN,
     GROUP,
     GUILD,
-    PRIVATE,
     SceneType,
     Session,
     UniSession,
@@ -45,6 +44,7 @@ bili_cmd = on_alconna(
 
 
 def _is_private_session(session: Session | None = UniSession()) -> bool:
+    """仅放行已识别为私聊的会话。"""
     return session is not None and session.scene.type is SceneType.PRIVATE
 
 
@@ -52,7 +52,7 @@ bili_help_cmd = bili_cmd.dispatch("help", or_not=True, block=True)
 bili_new_cmd = bili_cmd.dispatch("new", block=True)
 bili_list_cmd = bili_cmd.dispatch(
     "list",
-    permission=PRIVATE | GROUP | GUILD,
+    permission=GROUP | GUILD,
     block=True,
 )
 bili_login_cmd = bili_cmd.dispatch(
@@ -63,11 +63,11 @@ bili_login_cmd = bili_cmd.dispatch(
 )
 bili_sub_cmd = bili_cmd.dispatch(
     "sub",
-    permission=PRIVATE | ADMIN() | SUPERUSER,
+    permission=ADMIN() | SUPERUSER,
     block=True,
 )
 bili_unsub_cmd = bili_cmd.dispatch(
     "unsub",
-    permission=PRIVATE | ADMIN() | SUPERUSER,
+    permission=ADMIN() | SUPERUSER,
     block=True,
 )

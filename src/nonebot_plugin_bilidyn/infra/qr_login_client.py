@@ -1,13 +1,13 @@
 """临时适配 Web 扫码的新 Cookie 响应，绕过 SDK 17.4.2 的 URL 解析。"""
 
 from io import BytesIO
+from typing import Any
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import httpx
 import qrcode
+from bilibili_api import Credential
 from bilibili_api.login_v2 import QrCodeLoginEvents
-
-from ..core.data_models import CredentialData
 
 _BASE_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode"
 _HEADERS = {
@@ -26,10 +26,9 @@ class QrLoginError(ValueError):
 class QrCodeLoginClient:
     def __init__(self) -> None:
         self._key = ""
-        self._image = b""
-        self._credential: CredentialData | None = None
+        self._credential: Credential | None = None
 
-    async def generate_qrcode(self) -> None:
+    async def generate_qrcode(self) -> bytes:
         async with httpx.AsyncClient(headers=_HEADERS, timeout=20) as client:
             response = await self._request(
                 client, f"{_BASE_URL}/generate?source=main-fe-header"
@@ -40,10 +39,7 @@ class QrCodeLoginClient:
         self._key = data["qrcode_key"]
         picture = BytesIO()
         qrcode.make(data["url"]).save(picture)
-        self._image = picture.getvalue()
-
-    def get_qrcode_picture_bytes(self) -> bytes:
-        return self._image
+        return picture.getvalue()
 
     async def check_state(self) -> QrCodeLoginEvents:
         if not self._key:
@@ -99,23 +95,26 @@ class QrCodeLoginClient:
         missing = [key for key in ("SESSDATA", "bili_jct") if not cookies.get(key)]
         if missing:
             raise QrLoginError(f"扫码凭据不完整，缺少 {', '.join(missing)}")
-        self._credential = CredentialData(
+        self._credential = Credential(
             sessdata=cookies["SESSDATA"],
             bili_jct=cookies["bili_jct"],
-            dedeuserid=cookies.get("DedeUserID", ""),
-            buvid3=cookies.get("buvid3", ""),
-            buvid4=cookies.get("buvid4", ""),
-            ac_time_value=data.get("refresh_token") or "",
+            dedeuserid=cookies.get("DedeUserID") or None,
+            buvid3=cookies.get("buvid3") or None,
+            buvid4=cookies.get("buvid4") or None,
+            ac_time_value=data.get("refresh_token") or None,
         )
         return QrCodeLoginEvents.DONE
 
-    def get_credential_data(self) -> CredentialData:
+    def get_credential(self) -> Credential:
         if self._credential is None:
             raise QrLoginError("尚未取得完整登录凭据")
         return self._credential
 
     @staticmethod
-    async def _request(client: httpx.AsyncClient, url: str, **kwargs) -> httpx.Response:
+    async def _request(
+        client: httpx.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx.Response:
+        """请求登录接口但不自动跟随重定向，将 HTTP 错误转换为登录异常。"""
         try:
             response = await client.get(url, follow_redirects=False, **kwargs)
             if not response.is_redirect:
@@ -126,6 +125,7 @@ class QrCodeLoginClient:
 
     @staticmethod
     def _response_data(response: httpx.Response) -> dict:
+        """读取成功响应中的 data 对象，格式不符时抛出登录异常。"""
         try:
             payload = response.json()
             if payload.get("code") == 0 and isinstance(payload.get("data"), dict):

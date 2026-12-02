@@ -8,15 +8,12 @@ from nonebot_plugin_uniref import (
     RefUnavailableError,
     TargetUnavailableError,
     get_scene_ref,
-    get_user_ref,
     ref_to_target,
 )
 
-from ..core.data_models import SubscriptionRef
+from ...models import SubscriptionRef
 
-_SUBSCRIBABLE_SCENE_TYPES = frozenset(
-    {SceneType.PRIVATE, SceneType.GROUP, SceneType.CHANNEL_TEXT}
-)
+_SUBSCRIBABLE_SCENE_TYPES = frozenset({SceneType.GROUP, SceneType.CHANNEL_TEXT})
 
 
 class SubscriptionSceneError(ValueError):
@@ -44,15 +41,11 @@ def resolve_subscription_context(
     """
     scene_type = session.scene.type
     if scene_type not in _SUBSCRIBABLE_SCENE_TYPES:
-        raise SubscriptionSceneError("当前会话不支持订阅")
+        raise SubscriptionSceneError("仅支持在群聊或文字频道中管理订阅")
 
     try:
-        if scene_type is SceneType.PRIVATE:
-            ref = get_user_ref(bot, session, event)
-            label = "当前私聊"
-        else:
-            ref = get_scene_ref(bot, session, event)
-            label = "当前群聊" if scene_type is SceneType.GROUP else "当前频道"
+        ref = get_scene_ref(bot, session, event)
+        label = "当前群聊" if scene_type is SceneType.GROUP else "当前频道"
         ref_to_target(ref, bot=bot)
     except (
         RefUnavailableError,

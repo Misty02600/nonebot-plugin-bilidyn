@@ -1136,17 +1136,17 @@
       </div>
       {% elif block.style == 'article' %}
       <div class="media-card article">
-        {% if block.images %}
-          {% set count = block.images|length %}
+        {% if block.image_paths %}
+          {% set count = block.image_paths|length %}
           {% if count == 1 %}
-          <img src="{{ block.images[0].path_uri | safe }}" class="single-image" alt="article cover" />
+          <img src="{{ block.image_paths[0].as_uri() | safe }}" class="single-image" alt="article cover" />
           {% else %}
             {% set cols = 3 %}
             {% if count == 2 or count == 4 %}{% set cols = 2 %}{% endif %}
             <div class="image-grid cols-{{ cols }}">
-              {% for img in block.images[:9] %}
+              {% for path in block.image_paths[:9] %}
               <div class="grid-item">
-                <img src="{{ img.path_uri | safe }}" alt="article cover" />
+                <img src="{{ path.as_uri() | safe }}" alt="article cover" />
                 {% if loop.last and count > 9 %}
                 <div class="more-count">+{{ count - 9 }}</div>
                 {% endif %}
@@ -1207,8 +1207,8 @@
       <div class="card {% if is_repost %}repost{% endif %}">
         {% if card.author %}
         <div class="header">
-          <div class="avatar-container{% if not card.author.has_pendant %} no-pendant{% endif %}">
-            {% if not card.author.has_pendant %}
+          <div class="avatar-container{% if not card.author.pendant_path_uri %} no-pendant{% endif %}">
+            {% if not card.author.pendant_path_uri %}
             <div class="avatar-backdrop"></div>
             <div class="avatar-frame-ring"></div>
             {% endif %}
@@ -1232,10 +1232,10 @@
               </span>
             </div>
 
-            {% if card.formartted_datetime or card.author.icon_badge_uri or card.author.icon_badge_text %}
+            {% if card.formatted_datetime or card.author.icon_badge_uri or card.author.icon_badge_text %}
             <div class="meta-row">
-              {% if card.formartted_datetime %}
-              <div class="time">{{ card.formartted_datetime }}</div>
+              {% if card.formatted_datetime %}
+              <div class="time">{{ card.formatted_datetime }}</div>
               {% endif %}
               {% if card.author.icon_badge_uri %}
               <img src="{{ card.author.icon_badge_uri | safe }}" class="icon-badge-inline" alt="{{ card.author.icon_badge_text or 'badge' }}" />
@@ -1286,16 +1286,16 @@
               {% endfor %}
             </div>
             {% elif block.kind == 'gallery' %}
-              {% set count = block.images|length %}
+              {% set count = block.image_paths|length %}
               {% if count == 1 %}
-              <img src="{{ block.images[0].path_uri | safe }}" class="single-image" alt="image" />
+              <img src="{{ block.image_paths[0].as_uri() | safe }}" class="single-image" alt="image" />
               {% elif count > 1 %}
                 {% set cols = 3 %}
                 {% if count == 2 or count == 4 %}{% set cols = 2 %}{% endif %}
                 <div class="image-grid cols-{{ cols }}">
-                  {% for img in block.images[:9] %}
+                  {% for path in block.image_paths[:9] %}
                   <div class="grid-item">
-                    <img src="{{ img.path_uri | safe }}" alt="image" />
+                    <img src="{{ path.as_uri() | safe }}" alt="image" />
                     {% if loop.last and count > 9 %}
                     <div class="more-count">+{{ count - 9 }}</div>
                     {% endif %}
