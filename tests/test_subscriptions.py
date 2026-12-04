@@ -391,6 +391,27 @@ async def test_check_lives_uses_start_time_as_session_identity(
 
 
 @pytest.mark.asyncio
+async def test_followed_feed_requests_all_types_on_each_page(monkeypatch):
+    from bilibili_api import Credential
+    from bilibili_api.dynamic import Api
+
+    from nonebot_plugin_bilidyn.infra.bili_client import BiliClient
+
+    requests = []
+
+    async def record_request(api):
+        requests.append((api.params.get("type"), api.params.get("offset")))
+        return {"items": []}
+
+    monkeypatch.setattr(Api, "request", record_request)
+    client = BiliClient()
+    credential = Credential()
+    await client.get_followed_dynamic_feed(credential)
+    await client.get_followed_dynamic_feed(credential, offset=123)
+    assert requests == [("all", None), ("all", 123)]
+
+
+@pytest.mark.asyncio
 async def test_client_uses_caller_cutoffs_for_each_target(monkeypatch):
     from bilibili_api import Credential
 

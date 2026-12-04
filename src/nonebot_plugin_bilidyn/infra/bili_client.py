@@ -55,6 +55,7 @@ class BiliClient:
     ) -> dict | None:
         return await bili_dynamic.get_dynamic_page_info(
             credential=credential,
+            _type=bili_dynamic.DynamicType.ALL,
             offset=offset,
         )
 
