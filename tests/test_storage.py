@@ -33,12 +33,12 @@ def test_storage_operations(tmp_path):
 def test_load_legacy_subscriptions_and_save_uid_array(tmp_path):
     import json
 
-    from nonebot_plugin_uniref import SceneKind, SceneRef, encode_ref
+    from nonebot_plugin_uniref import SceneKind, SceneRef
 
     from nonebot_plugin_bilidyn.infra.storage import BiliStorage
 
     ref = SceneRef("QQClient", SceneKind.GROUP, "10001")
-    key = encode_ref(ref)
+    key = ref.encode()
     path = tmp_path / "destinations.json"
     old = {key: {"subscriptions": {"123": {"uid": 123}, "456": {"uid": 456}}}}
     path.write_text(json.dumps(old), encoding="utf-8")

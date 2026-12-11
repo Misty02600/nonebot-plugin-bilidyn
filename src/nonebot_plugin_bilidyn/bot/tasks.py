@@ -8,7 +8,7 @@ from nonebot.exception import ActionFailed
 from nonebot_plugin_alconna import SerializeFailed
 from nonebot_plugin_alconna.uniseg import UniMessage
 from nonebot_plugin_apscheduler import scheduler
-from nonebot_plugin_uniref import SceneRef, encode_ref, ref_to_target
+from nonebot_plugin_uniref import SceneRef, ref_to_target
 
 from ..config import Config
 from ..models import (
@@ -168,9 +168,9 @@ async def _send_to_destinations(
         try:
             await msg.send(target=ref_to_target(ref))
         except (ActionFailed, SerializeFailed) as exc:
-            logger.warning(f"向 {encode_ref(ref)} 推送 UP 主 {uid} 的通知失败：{exc!r}")
+            logger.warning(f"向 {ref.encode()} 推送 UP 主 {uid} 的通知失败：{exc!r}")
         except Exception:
-            logger.exception(f"向 {encode_ref(ref)} 推送 UP 主 {uid} 的通知失败")
+            logger.exception(f"向 {ref.encode()} 推送 UP 主 {uid} 的通知失败")
 
         if index + 1 < len(destinations):
             await asyncio.sleep(_PUSH_INTERVAL_SECONDS)

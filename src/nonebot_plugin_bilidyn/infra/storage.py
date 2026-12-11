@@ -8,7 +8,7 @@ from typing import TypedDict, TypeVar
 import msgspec
 from bilibili_api import Credential
 from boltons.fileutils import atomic_save
-from nonebot_plugin_uniref import SceneKind, SceneRef, UserRef, decode_ref, encode_ref
+from nonebot_plugin_uniref import SceneKind, SceneRef, UserRef
 
 from ..models import (
     UID,
@@ -19,6 +19,15 @@ from ..models import (
 )
 
 _T = TypeVar("_T")
+
+
+def _decode_subscription_ref(value: str) -> SubscriptionRef:
+    """按编码前缀把持久化键解码为 UserRef 或 SceneRef。"""
+    if value.startswith("user:"):
+        return UserRef.decode(value)
+    if value.startswith("scene:"):
+        return SceneRef.decode(value)
+    raise ValueError(f"无效的订阅归属引用: {value!r}")
 
 
 class _DestinationConfig(msgspec.Struct, omit_defaults=True):
@@ -128,14 +137,14 @@ class BiliStorage:
 
     def get_destination(self, ref: SubscriptionRef) -> _DestinationConfig | None:
         """读取订阅归属；不存在时不创建空配置。"""
-        return self._destinations.get(encode_ref(ref))
+        return self._destinations.get(ref.encode())
 
     def list_destinations(
         self,
     ) -> list[tuple[SubscriptionRef, _DestinationConfig]]:
         """返回所有订阅归属。"""
         return [
-            (decode_ref(key), destination)
+            (_decode_subscription_ref(key), destination)
             for key, destination in sorted(self._destinations.items())
         ]
 
@@ -152,7 +161,7 @@ class BiliStorage:
         msgspec.convert(target.uid, type=UID)
         self._merge_target(target)
 
-        key = encode_ref(ref)
+        key = ref.encode()
         previous = self._destinations.get(key)
         subscriptions = set(previous.subscriptions) if previous else set()
         added = target.uid not in subscriptions
@@ -179,7 +188,7 @@ class BiliStorage:
         uid: int,
     ) -> bool:
         """移除订阅归属中的 UP 主。"""
-        key = encode_ref(ref)
+        key = ref.encode()
         previous = self._destinations.get(key)
         if previous is None or uid not in previous.subscriptions:
             return False
@@ -201,7 +210,7 @@ class BiliStorage:
 
     def delete_destination(self, ref: SubscriptionRef) -> bool:
         """删除整个订阅归属，并回收不再使用的目标状态。"""
-        key = encode_ref(ref)
+        key = ref.encode()
         previous = self._destinations.pop(key, None)
         if previous is None:
             return False
@@ -439,10 +448,7 @@ class BiliStorage:
         """读取最后一次成功登录所在的私聊引用。"""
         if not self._login_state.notice_ref:
             return None
-        ref = decode_ref(self._login_state.notice_ref)
-        if not isinstance(ref, UserRef):
-            raise ValueError("登录提醒目标必须是 UserRef")
-        return ref
+        return UserRef.decode(self._login_state.notice_ref)
 
     def save_credential(self, credential: Credential) -> None:
         """保存刷新后的凭据，并保留登录提醒目标。"""
@@ -466,7 +472,7 @@ class BiliStorage:
                 credential=msgspec.convert(
                     credential, type=_StoredCredential, from_attributes=True
                 ),
-                notice_ref=encode_ref(notice_ref),
+                notice_ref=notice_ref.encode(),
             )
         )
 

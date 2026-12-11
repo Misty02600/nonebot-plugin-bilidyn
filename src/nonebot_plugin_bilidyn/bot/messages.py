@@ -5,7 +5,7 @@ from __future__ import annotations
 from nonebot import logger
 from nonebot.exception import ActionFailed
 from nonebot_plugin_alconna.uniseg import Image, SerializeFailed, UniMessage
-from nonebot_plugin_uniref import UserRef, encode_ref, ref_to_target
+from nonebot_plugin_uniref import UserRef, ref_to_target
 
 from ..infra.render.cards import CardRenderer
 from ..models import TargetState
@@ -193,11 +193,11 @@ async def send_login_notice(notice_ref: UserRef, message: str) -> bool:
     """投递提醒并记录目标是否可达。"""
     try:
         await UniMessage(message).send(target=ref_to_target(notice_ref))
-        logger.info(f"已向 {encode_ref(notice_ref)} 发送登录失效提醒")
+        logger.info(f"已向 {notice_ref.encode()} 发送登录失效提醒")
         return True
     except (ActionFailed, SerializeFailed) as exc:
-        logger.warning(f"向 {encode_ref(notice_ref)} 发送登录失效提醒失败：{exc!r}")
+        logger.warning(f"向 {notice_ref.encode()} 发送登录失效提醒失败：{exc!r}")
         return False
     except Exception:
-        logger.exception(f"向 {encode_ref(notice_ref)} 发送登录失效提醒失败")
+        logger.exception(f"向 {notice_ref.encode()} 发送登录失效提醒失败")
         return False
