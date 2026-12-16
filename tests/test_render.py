@@ -1,4 +1,6 @@
 import json
+import struct
+import zlib
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -7,12 +9,12 @@ import pytest
 
 @pytest.fixture
 def template_input(monkeypatch, tmp_path):
-    """捕获公开渲染入口传给 HTML 渲染器的模板和视图数据。"""
+    """捕获公开渲染入口传给 Takumi 渲染引擎的模板、视图数据与本地图片。"""
     from nonebot_plugin_bilidyn.infra.render import cards
 
     _install_fake_downloaders(monkeypatch, tmp_path)
     capture = AsyncMock(return_value=b"png")
-    monkeypatch.setattr(cards, "template_to_pic", capture)
+    monkeypatch.setattr(cards, "render_template_to_png", capture)
     return capture
 
 
@@ -75,13 +77,13 @@ async def test_configured_font_reaches_both_card_templates(
     target = TargetState(uid=1, name="UP")
     await renderer.render_dynamic_card({}, target)
     await renderer.render_live_card(target, "直播", 1)
-    uri = file.as_uri() if file else None
+    expected_path = file.resolve() if file else None
     assert [
-        (call.kwargs["template_name"], call.kwargs["templates"]["font_uri"])
+        (call.kwargs["template_name"], call.kwargs["font_path"])
         for call in template_input.await_args_list
     ] == [
-        ("dynamic_card.html.jinja", uri),
-        ("live_card.html.jinja", uri),
+        ("dynamic_card.html.jinja", expected_path),
+        ("live_card.html.jinja", expected_path),
     ]
 
 
@@ -116,6 +118,7 @@ def _install_fake_downloaders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 async def test_build_card_parses_opus_and_rich_text(tmp_path, template_input):
     from jinja2 import Environment, FileSystemLoader
 
+    from nonebot_plugin_bilidyn.infra.render import engine
     from nonebot_plugin_bilidyn.infra.render.cards import CardRenderer
 
     renderer = CardRenderer(cache_dir=tmp_path, theme_color="#D3EDFA")
@@ -165,7 +168,7 @@ async def test_build_card_parses_opus_and_rich_text(tmp_path, template_input):
     }
 
     await renderer.render_dynamic_card(item)
-    card = template_input.await_args.kwargs["templates"]["card"]
+    card = template_input.await_args.kwargs["context"]["card"]
 
     assert [block.kind for block in card.blocks] == [
         "headline",
@@ -181,10 +184,11 @@ async def test_build_card_parses_opus_and_rich_text(tmp_path, template_input):
     assert any(node.kind == "emoji" for node in card.blocks[1].nodes)
     assert len(card.blocks[2].image_paths) == 2
     render_args = template_input.await_args.kwargs
+    assert set(card.blocks[2].image_paths) <= set(render_args["image_paths"])
     template = Environment(
-        loader=FileSystemLoader(render_args["template_path"])
+        loader=FileSystemLoader(str(engine.TEMPLATE_DIR))
     ).get_template(render_args["template_name"])
-    html = template.render(**render_args["templates"])
+    html = template.render(**render_args["context"])
     for path in card.blocks[2].image_paths:
         assert path.as_uri() in html
 
@@ -249,7 +253,7 @@ async def test_build_card_places_repost_before_additional(tmp_path, template_inp
     }
 
     await renderer.render_dynamic_card(item)
-    card = template_input.await_args.kwargs["templates"]["card"]
+    card = template_input.await_args.kwargs["context"]["card"]
 
     assert [block.kind for block in card.blocks] == ["richtext", "repost", "media"]
     assert [link.label for link in card.links] == ["动态", "原动态"]
@@ -298,7 +302,7 @@ async def test_build_card_parses_live_rcmd_links(tmp_path, template_input):
     }
 
     await renderer.render_dynamic_card(item)
-    card = template_input.await_args.kwargs["templates"]["card"]
+    card = template_input.await_args.kwargs["context"]["card"]
 
     assert len(card.blocks) == 1
     block = card.blocks[0]
@@ -346,7 +350,7 @@ async def test_build_card_formats_archive_badges_like_mirai(tmp_path, template_i
     }
 
     await renderer.render_dynamic_card(item)
-    card = template_input.await_args.kwargs["templates"]["card"]
+    card = template_input.await_args.kwargs["context"]["card"]
 
     assert len(card.blocks) == 1
     block = card.blocks[0]
@@ -385,7 +389,7 @@ async def test_build_card_renders_exclusive_placeholder(tmp_path, template_input
     }
 
     await renderer.render_dynamic_card(item)
-    card = template_input.await_args.kwargs["templates"]["card"]
+    card = template_input.await_args.kwargs["context"]["card"]
 
     assert len(card.blocks) == 1
     assert card.blocks[0].kind == "placeholder"
@@ -415,7 +419,7 @@ async def test_build_author_from_target_includes_nameplate(tmp_path, template_in
     )
 
     await renderer.render_live_card(target, "直播", 1)
-    author = template_input.await_args.kwargs["templates"]["card"].author
+    author = template_input.await_args.kwargs["context"]["card"].author
 
     assert author.nameplate_name == "百舰"
     assert author.nameplate_path is not None
@@ -449,7 +453,7 @@ async def test_build_live_card_uses_mirai_style_header_data(tmp_path, template_i
         "虚拟主播",
     )
 
-    card = template_input.await_args.kwargs["templates"]["card"]
+    card = template_input.await_args.kwargs["context"]["card"]
     assert card.title == "今晚十点开播"
     assert card.top_right_text == ""
     assert card.started_at == 1738470120
@@ -488,7 +492,7 @@ async def test_build_card_uses_configured_theme_color(tmp_path, template_input):
         },
     }
     await renderer.render_dynamic_card(item)
-    card = template_input.await_args.kwargs["templates"]["card"]
+    card = template_input.await_args.kwargs["context"]["card"]
 
     assert card.background_gradient.startswith("linear-gradient(")
     assert "#d3edfa" not in card.background_gradient
@@ -537,3 +541,161 @@ async def test_download_images_reuses_client_and_hits_cache(monkeypatch, tmp_pat
     assert second == [first[0], first[2]]
     assert client_creations == 1
     assert len(requested_urls) == 2
+
+
+def _make_solid_png(width: int = 8, height: int = 8) -> bytes:
+    """用标准库构造最小有效 RGB PNG 字节，供端到端渲染测试使用。"""
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+    raw_row = b"\x00" + b"\x33\x99\xee" * width
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = zlib.compress(raw_row * height)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", idat)
+        + chunk(b"IEND", b"")
+    )
+
+
+def _install_real_png_downloaders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sample_png = _make_solid_png()
+    counter = {"value": 0}
+
+    async def fake_download_image(url: str, cache_dir: Path) -> Path | None:
+        if not url:
+            return None
+        counter["value"] += 1
+        path = cache_dir / f"real_{counter['value']}.png"
+        path.write_bytes(sample_png)
+        return path
+
+    async def fake_download_images(
+        urls: list[str], cache_dir: Path
+    ) -> list[Path | None]:
+        return [await fake_download_image(url, cache_dir) for url in urls]
+
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.infra.render.cards.download_image",
+        fake_download_image,
+    )
+    monkeypatch.setattr(
+        "nonebot_plugin_bilidyn.infra.render.cards.download_images",
+        fake_download_images,
+    )
+
+
+@pytest.mark.asyncio
+async def test_takumi_renders_live_and_dynamic_cards_to_png(monkeypatch, tmp_path):
+    from nonebot_plugin_bilidyn.infra.render.cards import CardRenderer
+    from nonebot_plugin_bilidyn.models import TargetState
+
+    _install_real_png_downloaders(monkeypatch, tmp_path)
+    renderer = CardRenderer(cache_dir=tmp_path, theme_color="#D3EDFA")
+    target = TargetState(
+        uid=1,
+        name="测试UP主",
+        face="https://example.com/face.png",
+        live_start_ts=1738470120,
+    )
+
+    live_png = await renderer.render_live_card(
+        target,
+        "今晚开播测试",
+        5082,
+        "https://example.com/live-cover.png",
+        "单机游戏",
+    )
+    assert live_png[:8] == b"\x89PNG\r\n\x1a\n"
+    live_width, live_height = struct.unpack(">II", live_png[16:24])
+    assert live_width == 1600
+    assert live_height > 200
+
+    dynamic_png = await renderer.render_dynamic_card(
+        {
+            "type": "DYNAMIC_TYPE_FORWARD",
+            "id_str": "1001",
+            "modules": {
+                "module_author": {
+                    "name": "转发UP",
+                    "face": "https://example.com/face.png",
+                    "pub_ts": 1738470120,
+                    "official_verify": {"type": 0, "desc": "个人认证"},
+                },
+                "module_dynamic": {
+                    "desc": {
+                        "rich_text_nodes": [
+                            {"type": "RICH_TEXT_NODE_TYPE_TEXT", "text": "转发测试 "},
+                            {
+                                "type": "RICH_TEXT_NODE_TYPE_EMOJI",
+                                "text": "[爱心]",
+                                "emoji": {"icon_url": "https://example.com/emoji.png"},
+                            },
+                        ]
+                    }
+                },
+            },
+            "orig": {
+                "type": "DYNAMIC_TYPE_DRAW",
+                "id_str": "1000",
+                "modules": {
+                    "module_author": {
+                        "name": "原作者",
+                        "face": "https://example.com/orig.png",
+                    },
+                    "module_dynamic": {
+                        "major": {
+                            "type": "MAJOR_TYPE_DRAW",
+                            "draw": {
+                                "items": [
+                                    {"src": "https://example.com/p1.png"},
+                                    {"src": "https://example.com/p2.png"},
+                                ]
+                            },
+                        }
+                    },
+                },
+            },
+        },
+        target,
+    )
+    assert dynamic_png[:8] == b"\x89PNG\r\n\x1a\n"
+    dyn_width, dyn_height = struct.unpack(">II", dynamic_png[16:24])
+    assert dyn_width == 1600
+    assert dyn_height > 400
+
+
+@pytest.mark.asyncio
+async def test_takumi_falls_back_when_custom_font_bytes_are_invalid(
+    monkeypatch, tmp_path
+):
+    from nonebot_plugin_bilidyn.infra.render.cards import CardRenderer
+    from nonebot_plugin_bilidyn.models import TargetState
+
+    _install_real_png_downloaders(monkeypatch, tmp_path)
+    fonts_dir = tmp_path / "fonts"
+    fonts_dir.mkdir()
+    (fonts_dir / "broken.ttf").write_bytes(b"not-a-real-ttf")
+
+    renderer = CardRenderer.from_settings(
+        cache_dir=tmp_path,
+        theme_color="#D3EDFA",
+        font_file="broken.ttf",
+        fonts_dir=fonts_dir,
+    )
+    assert renderer.font_path == (fonts_dir / "broken.ttf").resolve()
+
+    png = await renderer.render_live_card(
+        TargetState(uid=1, name="测试UP"),
+        "损坏字体回退测试",
+        5082,
+    )
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = struct.unpack(">II", png[16:24])
+    assert width == 1600
+    assert height > 100

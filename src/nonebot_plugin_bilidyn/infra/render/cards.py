@@ -12,10 +12,10 @@ from string import hexdigits
 from typing import Any
 
 from nonebot import logger
-from nonebot_plugin_htmlrender import template_to_pic  # type: ignore[import-untyped]
 
 from ...models import TargetState
 from .downloader import download_image, download_images
+from .engine import render_template_to_png
 from .models import (
     CardAuthor,
     CardBadge,
@@ -26,7 +26,7 @@ from .models import (
     LiveCard,
 )
 
-_TEMPLATE_DIR = Path(__file__).parent / "templates"
+_CARD_VIEWPORT_WIDTH = 800
 _DEFAULT_THEME_COLOR = "#d3edfa"
 _DEFAULT_FOOTER_ALIGN = "left"
 _DYNAMIC_ORNAMENT_MODE = "FanCard"
@@ -82,11 +82,11 @@ _RICH_TEXT_KIND_MAP: dict[str, str] = {
 }
 
 
-_SUPPORTED_FONT_SUFFIXES = {".otf", ".ttf", ".woff", ".woff2"}
+_SUPPORTED_FONT_SUFFIXES = {".otf", ".otc", ".ttf", ".ttc", ".woff", ".woff2"}
 
 
-def _resolve_render_font_uri(font_file: str | None, fonts_dir: Path) -> str | None:
-    """将可用字体文件解析为渲染 URI，未配置或文件不可读时返回 None。"""
+def _resolve_render_font_path(font_file: str | None, fonts_dir: Path) -> Path | None:
+    """将可用字体配置解析为可读本地路径，未配置或文件不可读时返回 None。"""
     if not font_file or not (value := font_file.strip()):
         return None
 
@@ -112,7 +112,48 @@ def _resolve_render_font_uri(font_file: str | None, fonts_dir: Path) -> str | No
         logger.warning(f"读取字体 {font_path} 失败，使用默认字体：{exc!r}")
         return None
 
-    return font_path.as_uri()
+    return font_path
+
+
+def _collect_author_image_paths(author: CardAuthor | None) -> list[Path]:
+    """收集作者头像、挂件、徽章与装扮卡片对应的本地图片路径。"""
+    if author is None:
+        return []
+    return [
+        path
+        for path in (
+            author.avatar_path,
+            author.pendant_path,
+            author.nameplate_path,
+            author.icon_badge_path,
+            author.decorate_card_path,
+        )
+        if path is not None
+    ]
+
+
+def _collect_dynamic_image_paths(card: DynamicCard) -> list[Path]:
+    """递归收集动态卡片及其转发子卡中引用的全部本地图片路径。"""
+    paths = _collect_author_image_paths(card.author)
+    for block in card.blocks:
+        for path in (block.cover_path, block.background_path, block.icon_path):
+            if path is not None:
+                paths.append(path)
+        paths.extend(block.image_paths)
+        for node in block.nodes:
+            if node.icon_path is not None:
+                paths.append(node.icon_path)
+        if block.nested_card is not None:
+            paths.extend(_collect_dynamic_image_paths(block.nested_card))
+    return paths
+
+
+def _collect_live_image_paths(card: LiveCard) -> list[Path]:
+    """收集直播卡片引用的全部本地图片路径。"""
+    paths = _collect_author_image_paths(card.author)
+    if card.cover_path is not None:
+        paths.append(card.cover_path)
+    return paths
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +162,7 @@ class CardRenderer:
 
     cache_dir: Path
     theme_color: str
-    font_uri: str | None = None
+    font_path: Path | None = None
 
     @classmethod
     def from_settings(
@@ -136,7 +177,7 @@ class CardRenderer:
         return cls(
             cache_dir,
             theme_color,
-            font_uri=_resolve_render_font_uri(font_file, fonts_dir),
+            font_path=_resolve_render_font_path(font_file, fonts_dir),
         )
 
     async def render_dynamic_card(
@@ -146,11 +187,13 @@ class CardRenderer:
     ) -> bytes:
         """将 bilibili 动态数据渲染为 PNG 图片。"""
         card = await self._build_card(item, target)
-        return await template_to_pic(
-            template_path=str(_TEMPLATE_DIR),
+        return await render_template_to_png(
             template_name="dynamic_card.html.jinja",
-            templates={"card": card, "font_uri": self.font_uri},
-            pages={"viewport": {"width": 800, "height": 100}},
+            stylesheet_name="dynamic_card.css",
+            context={"card": card},
+            image_paths=_collect_dynamic_image_paths(card),
+            font_path=self.font_path,
+            width=_CARD_VIEWPORT_WIDTH,
         )
 
     async def render_live_card(
@@ -169,11 +212,13 @@ class CardRenderer:
             cover_url,
             area_name,
         )
-        return await template_to_pic(
-            template_path=str(_TEMPLATE_DIR),
+        return await render_template_to_png(
             template_name="live_card.html.jinja",
-            templates={"card": card, "font_uri": self.font_uri},
-            pages={"viewport": {"width": 800, "height": 100}},
+            stylesheet_name="live_card.css",
+            context={"card": card},
+            image_paths=_collect_live_image_paths(card),
+            font_path=self.font_path,
+            width=_CARD_VIEWPORT_WIDTH,
         )
 
     async def _build_live_card(

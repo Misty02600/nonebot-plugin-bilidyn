@@ -220,7 +220,6 @@ def run_plugin_lifespan() -> None:
         assert all(scheduler.get_job(job_id) is None for job_id in job_ids)
 
     with (
-        patch("nonebot_plugin_htmlrender.init_browser", new_callable=AsyncMock),
         patch.object(
             SubscriptionService, "sync_followed_targets", side_effect=finish_follow_sync
         ) as sync,

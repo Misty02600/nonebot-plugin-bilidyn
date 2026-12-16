@@ -20,7 +20,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "localstore_cache_dir": root / "cache",
         "localstore_config_dir": root / "config",
     }
-    # 完整插件 lifespan 会启动 Playwright。
+    # 避免测试会话启动网络校验和后台轮询作业。
     config.stash[NONEBOT_START_LIFESPAN] = False
 
 
